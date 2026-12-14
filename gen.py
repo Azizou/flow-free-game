@@ -75,11 +75,11 @@ def gen(n,k,seed):
 out={}
 for n in(5,6,7,8):
     out[n]=[]
-    for i in range(5):
+    for i in range(15):
         if n==5 and i==0:
             use=L1 if solve(5,L1) else swap(L1)
             out[n].append({"p":use,"s":solve(5,use)}); continue
         pairs,sol=gen(n,n if n<8 else 8,n*100+i)
         out[n].append({"p":pairs,"s":sol})
-json.dump(out,open("flow/levels.json","w"))
+json.dump(out,open("levels.json","w"))
 print("ok")
