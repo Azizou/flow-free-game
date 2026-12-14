@@ -351,6 +351,75 @@ body.light .mp-tab.on{background:#0f172a;color:#fff}
 body.light .lb-row,body.light .mp-room-bar{background:rgba(15,23,42,0.04)}
 body.light .lb-stars i{color:rgba(15,23,42,0.18)}
 
+/* QR Code & Settings Modal */
+.qr-box{
+  display:none;align-items:center;gap:14px;
+  background:rgba(255,255,255,0.05);border:1px solid var(--border);
+  border-radius:14px;padding:12px;margin-bottom:10px;
+}
+.qr-box.show{display:flex}
+.qr-frame{
+  background:#ffffff;padding:8px;border-radius:10px;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 4px 16px rgba(0,0,0,0.35);
+}
+.qr-frame img,.qr-frame canvas{display:block;width:124px;height:124px}
+.qr-info{font-size:12px;color:var(--muted);line-height:1.45;min-width:0;flex:1}
+.qr-info b{display:block;color:var(--hi);font-size:13px;margin-bottom:4px}
+.qr-url{
+  margin-top:6px;padding:5px 8px;border-radius:8px;
+  background:rgba(0,0,0,0.28);font:500 11px 'JetBrains Mono',monospace;
+  color:var(--accent);word-break:break-all;
+}
+#setModal .modal-card{max-width:460px;max-height:86vh;display:flex;flex-direction:column;padding:24px;text-align:left}
+.set-body{overflow-y:auto;padding-right:4px;flex:1}
+.set-sec{margin-bottom:16px}
+.set-sec h3{margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted)}
+.mat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.mat-card{
+  padding:8px 6px;border-radius:12px;border:1px solid var(--border);
+  background:rgba(255,255,255,0.04);color:var(--fg);cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;gap:6px;
+  font:600 12px 'Space Grotesk',sans-serif;transition:all .16s ease;
+}
+.mat-card:hover{background:rgba(255,255,255,0.10);border-color:var(--border-hi)}
+.mat-card.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset;color:var(--hi);background:rgba(56,189,248,0.12)}
+.mat-swatch{width:34px;height:34px;border-radius:9px;border:1px solid rgba(255,255,255,0.25);box-shadow:inset 0 2px 6px rgba(255,255,255,0.2)}
+.sw-wood{background:repeating-linear-gradient(15deg,#8b5a2b 0px,#a46d38 5px,#73461f 10px,#966131 15px)}
+.sw-plastic{background:linear-gradient(135deg,#475569,#1e293b 55%,#334155)}
+.sw-metal{background:linear-gradient(135deg,#cbd5e1,#475569 45%,#94a3b8 75%,#334155)}
+.sw-marble{background:linear-gradient(125deg,#f8fafc 0%,#e2e8f0 35%,#94a3b8 42%,#f1f5f9 55%,#cbd5e1 100%)}
+.theme-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.theme-chip{
+  padding:9px 11px;border-radius:11px;border:1px solid var(--border);
+  background:rgba(255,255,255,0.04);color:var(--fg);cursor:pointer;
+  display:flex;align-items:center;gap:8px;font:600 13px 'Space Grotesk',sans-serif;
+  transition:all .16s ease;
+}
+.theme-chip:hover{background:rgba(255,255,255,0.10);border-color:var(--border-hi)}
+.theme-chip.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset;color:var(--hi);background:rgba(56,189,248,0.12)}
+.theme-dot{width:12px;height:12px;border-radius:50%;flex-shrink:0;box-shadow:0 0 8px currentColor}
+.set-row{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 12px;border-radius:12px;
+  background:rgba(255,255,255,0.04);border:1px solid var(--border);
+  margin-bottom:8px;font-size:13px;font-weight:500;color:var(--hi);
+}
+.set-row small{display:block;font-size:11px;color:var(--muted);font-weight:400;margin-top:2px}
+.toggle{
+  width:44px;height:24px;border-radius:99px;border:none;cursor:pointer;
+  background:rgba(255,255,255,0.16);position:relative;transition:background .2s;flex-shrink:0;
+}
+.toggle::after{
+  content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;
+  background:#fff;transition:transform .2s;box-shadow:0 2px 6px rgba(0,0,0,0.3);
+}
+.toggle.on{background:var(--accent)}
+.toggle.on::after{transform:translateX(20px)}
+body.light .qr-box,body.light .mat-card,body.light .theme-chip,body.light .set-row{background:rgba(15,23,42,0.04)}
+body.light .qr-url{background:rgba(15,23,42,0.07)}
+body.light .toggle{background:rgba(15,23,42,0.22)}
+
 @media(max-width:600px){
   #ui{padding:10px 10px max(10px,env(safe-area-inset-bottom))}
   .brand{padding:6px 10px;font-size:14px}
@@ -362,6 +431,8 @@ body.light .lb-stars i{color:rgba(15,23,42,0.18)}
   .hud b{font-size:13px}
   .dock-btn{width:56px;height:48px;font-size:9px}
   .dock-btn svg{width:18px;height:18px}
+  .mat-grid{grid-template-columns:repeat(2,1fr)}
+  .qr-box{flex-direction:column;text-align:center}
 }
 </style>
 </head>
@@ -376,10 +447,10 @@ body.light .lb-stars i{color:rgba(15,23,42,0.18)}
         <div class="pill-group" id="sizes"></div>
       </div>
       <div class="top-actions ptr">
-        <select id="themeSel" class="glass-select" title="3D World Theme"></select>
         <button id="bCam" class="glass-btn" title="Switch Camera Angle">3D View</button>
         <button id="bMp" class="glass-btn" title="P2P Multiplayer Leaderboard"><span class="mp-dot" id="mpDot"></span><span id="mpBtnTxt">Multi</span></button>
         <button id="bProg" class="glass-btn star-pill" title="Progress & Scores">★ <span id="topStars">0/180</span></button>
+        <button id="bSet" class="glass-btn" title="Settings & Customization" aria-label="Settings">⚙</button>
       </div>
     </div>
     <div class="hud-wrap ptr">
@@ -488,9 +559,19 @@ body.light .lb-stars i{color:rgba(15,23,42,0.18)}
           <span class="mp-code" id="mpCodeTxt">FLOW3D-XXXXXX</span>
           <span class="mp-tag" id="mpCountTag">1/10</span>
         </div>
-        <div style="display:flex;gap:6px">
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button id="mpQrBtn" class="mp-btn" style="height:32px;padding:0 10px;font-size:12px" title="Toggle Invite QR Code">QR Code</button>
           <button id="mpCopy" class="mp-btn pri" style="height:32px;padding:0 11px;font-size:12px">Copy Invite Link</button>
           <button id="mpLeave" class="mp-btn danger" style="height:32px;padding:0 10px;font-size:12px">Leave</button>
+        </div>
+      </div>
+
+      <div id="mpQrBox" class="qr-box">
+        <div id="mpQrCanvas" class="qr-frame"></div>
+        <div class="qr-info">
+          <b>Scan to Join Room</b>
+          Point any phone camera at this QR code to jump straight into this P2P scoreboard.
+          <div class="qr-url" id="mpQrUrl"></div>
         </div>
       </div>
 
@@ -511,10 +592,55 @@ body.light .lb-stars i{color:rgba(15,23,42,0.18)}
   </div>
 </div>
 
+<!-- Settings & Customization Modal -->
+<div id="setModal" class="overlay">
+  <div class="modal-card">
+    <div class="prog-head">
+      <h2>Settings</h2>
+      <button id="setClose" class="glass-btn" style="height:32px;padding:0 12px">✕</button>
+    </div>
+    <div class="set-body">
+      <div class="set-sec">
+        <h3>Board Material</h3>
+        <div class="mat-grid" id="matGrid">
+          <button class="mat-card" data-mat="Wood"><div class="mat-swatch sw-wood"></div>Wood</button>
+          <button class="mat-card" data-mat="Plastic"><div class="mat-swatch sw-plastic"></div>Plastic</button>
+          <button class="mat-card" data-mat="Metal"><div class="mat-swatch sw-metal"></div>Metal</button>
+          <button class="mat-card" data-mat="Marble"><div class="mat-swatch sw-marble"></div>Marble</button>
+        </div>
+      </div>
+      <div class="set-sec">
+        <h3>3D World Theme</h3>
+        <div class="theme-grid" id="themeGrid"></div>
+      </div>
+      <div class="set-sec">
+        <h3>Display &amp; Audio</h3>
+        <div class="set-row">
+          <div>Top-Down Camera<small>Switch between angled 3D perspective and flat overhead view</small></div>
+          <button id="togCam" class="toggle" aria-label="Toggle Top-Down Camera"></button>
+        </div>
+        <div class="set-row">
+          <div>Crisp Grid Lines<small>High-visibility inlaid cell dividers on the 3D board</small></div>
+          <button id="togGrid" class="toggle on" aria-label="Toggle Grid Lines"></button>
+        </div>
+        <div class="set-row">
+          <div>Sound Effects<small>Web Audio chimes, pops, and pipe-drawing clicks</small></div>
+          <button id="togSound" class="toggle on" aria-label="Toggle Sound Effects"></button>
+        </div>
+      </div>
+      <div class="set-sec" style="margin-bottom:4px">
+        <h3>Data</h3>
+        <button id="btnResetProg" class="mp-btn danger" style="width:100%">Reset Saved Stars &amp; Best Scores</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="mpToast" class="mp-toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 const LEVELS=/*LEVELS*/;
 
@@ -568,9 +694,14 @@ const $=id=>document.getElementById(id);
 let theme=localStorage.getItem('flow-theme');
 if(!THEMES[theme])theme='Solar System';
 let COLORS=THEMES[theme].c;
+let boardMat=localStorage.getItem('flow-board-mat')||'Wood';
+if(!['Wood','Plastic','Metal','Marble'].includes(boardMat))boardMat='Wood';
+let showGridLines=localStorage.getItem('flow-grid-lines')!=='0';
 
-let size=5,lvl=0,N=5,def,paths=[],done=[],moves=0,history=[],hintsLeft=3,hinted=new Set(),drawing=null,solved=false,muted=false,minMoves=5;
-let topDown=false, hoverCell=null;
+let size=5,lvl=0,N=5,def,paths=[],done=[],moves=0,history=[],hintsLeft=3,hinted=new Set(),drawing=null,solved=false;
+let muted=localStorage.getItem('flow-muted')==='1';
+let minMoves=5;
+let topDown=localStorage.getItem('flow-cam')==='top', hoverCell=null;
 
 // ---- Audio (Web Audio API)
 let AC;
@@ -1304,6 +1435,129 @@ function clearGroup(g){
   while(g.children.length)g.remove(g.children[0]);
 }
 
+const boardMatCache={};
+function getBoardMaterialSet(kind){
+  if(boardMatCache[kind])return boardMatCache[kind];
+  const makeTex=(fn)=>{
+    const c=document.createElement('canvas');c.width=256;c.height=256;
+    fn(c.getContext('2d'),256);
+    const t=new THREE.CanvasTexture(c);
+    t.wrapS=t.wrapT=THREE.RepeatWrapping;
+    t.colorSpace=THREE.SRGBColorSpace;
+    return t;
+  };
+  let out;
+  if(kind==='Wood'){
+    const tileTex=makeTex((g,S)=>{
+      g.fillStyle='#a8723e';g.fillRect(0,0,S,S);
+      for(let y=0;y<S;y+=2){
+        const v=Math.sin(y*0.14)*16 + Math.sin(y*0.04)*12;
+        g.fillStyle=`rgb(${Math.round(166+v)},${Math.round(112+v*0.7)},${Math.round(62+v*0.45)})`;
+        g.fillRect(0,y,S,2);
+      }
+      g.strokeStyle='rgba(72,38,14,0.22)';g.lineWidth=1.5;
+      for(let k=0;k<18;k++){
+        g.beginPath();
+        for(let x=0;x<=S;x+=8){
+          const y=(k*15 + Math.sin(x/S*Math.PI*2 + k)*6)%S;
+          x?g.lineTo(x,y):g.moveTo(x,y);
+        }
+        g.stroke();
+      }
+      // Subtle beveled tile edge highlight
+      g.strokeStyle='rgba(255,228,185,0.26)';g.lineWidth=8;g.strokeRect(4,4,S-8,S-8);
+    });
+    const frameTex=makeTex((g,S)=>{
+      g.fillStyle='#4a2c16';g.fillRect(0,0,S,S);
+      for(let y=0;y<S;y+=3){
+        const v=Math.sin(y*0.11)*10;
+        g.fillStyle=`rgb(${Math.round(74+v)},${Math.round(44+v*0.6)},${Math.round(22+v*0.4)})`;
+        g.fillRect(0,y,S,3);
+      }
+    });
+    out={
+      tileTex,frameTex,
+      tileColorA:0xffffff, tileColorB:0xead8c0,
+      roughness:0.38, metalness:0.05, clearcoat:0.35,
+      frameColor:0xffffff, frameRoughness:0.42, frameMetalness:0.08,
+      gridColor:0xe2b46d, gridEmissive:0x5c3a14,
+      socketColor:0x4b2e18, rimColor:0xd9a05b, glowInt:0.36
+    };
+  }else if(kind==='Plastic'){
+    const tileTex=makeTex((g,S)=>{
+      const gr=g.createLinearGradient(0,0,S,S);
+      gr.addColorStop(0,'#475569');gr.addColorStop(1,'#2d3b4e');
+      g.fillStyle=gr;g.fillRect(0,0,S,S);
+      g.strokeStyle='rgba(255,255,255,0.22)';g.lineWidth=10;g.strokeRect(5,5,S-10,S-10);
+      g.strokeStyle='rgba(15,23,42,0.35)';g.lineWidth=4;g.strokeRect(12,12,S-24,S-24);
+    });
+    const frameTex=makeTex((g,S)=>{
+      g.fillStyle='#1e293b';g.fillRect(0,0,S,S);
+    });
+    out={
+      tileTex,frameTex,
+      tileColorA:0xffffff, tileColorB:0xe8eef5,
+      roughness:0.24, metalness:0.04, clearcoat:0.72,
+      frameColor:0x1e293b, frameRoughness:0.32, frameMetalness:0.08,
+      gridColor:0xcbd5e1, gridEmissive:0x334155,
+      socketColor:0x1e293b, rimColor:0x60a5fa, glowInt:0.34
+    };
+  }else if(kind==='Metal'){
+    const tileTex=makeTex((g,S)=>{
+      const gr=g.createLinearGradient(0,0,S,S);
+      gr.addColorStop(0,'#94a3b8');gr.addColorStop(0.5,'#cbd5e1');gr.addColorStop(1,'#64748b');
+      g.fillStyle=gr;g.fillRect(0,0,S,S);
+      for(let y=0;y<S;y+=2){
+        g.fillStyle=y%4?'rgba(255,255,255,0.09)':'rgba(15,23,42,0.09)';
+        g.fillRect(0,y,S,1);
+      }
+      g.strokeStyle='rgba(255,255,255,0.35)';g.lineWidth=7;g.strokeRect(4,4,S-8,S-8);
+    });
+    const frameTex=makeTex((g,S)=>{
+      g.fillStyle='#1e293b';g.fillRect(0,0,S,S);
+      for(let y=0;y<S;y+=2){g.fillStyle='rgba(255,255,255,0.04)';g.fillRect(0,y,S,1);}
+    });
+    out={
+      tileTex,frameTex,
+      tileColorA:0xffffff, tileColorB:0xdbe4ee,
+      roughness:0.22, metalness:0.78, clearcoat:0.25,
+      frameColor:0x334155, frameRoughness:0.28, frameMetalness:0.82,
+      gridColor:0x7dd3fc, gridEmissive:0x0ea5e9,
+      socketColor:0x334155, rimColor:0x38bdf8, glowInt:0.38
+    };
+  }else{
+    // Marble
+    const tileTex=makeTex((g,S)=>{
+      g.fillStyle='#f1f5f9';g.fillRect(0,0,S,S);
+      for(let k=0;k<9;k++){
+        g.beginPath();
+        for(let x=0;x<=S;x+=6){
+          const y=(k*32 + x*0.55 + Math.sin(x*0.05+k)*14)%S;
+          x?g.lineTo(x,y):g.moveTo(x,y);
+        }
+        g.strokeStyle=k%3===0?'rgba(100,116,139,0.28)':'rgba(148,163,184,0.18)';
+        g.lineWidth=k%3===0?3.5:1.5;g.stroke();
+      }
+      g.strokeStyle='rgba(255,255,255,0.55)';g.lineWidth=8;g.strokeRect(4,4,S-8,S-8);
+    });
+    const frameTex=makeTex((g,S)=>{
+      g.fillStyle='#1e293b';g.fillRect(0,0,S,S);
+      g.strokeStyle='rgba(226,232,240,0.22)';g.lineWidth=2;
+      for(let k=0;k<6;k++){g.beginPath();g.moveTo(0,k*46);g.lineTo(S,k*46+60);g.stroke();}
+    });
+    out={
+      tileTex,frameTex,
+      tileColorA:0xffffff, tileColorB:0xeef2f7,
+      roughness:0.14, metalness:0.06, clearcoat:0.95,
+      frameColor:0xffffff, frameRoughness:0.18, frameMetalness:0.12,
+      gridColor:0x64748b, gridEmissive:0x1e293b,
+      socketColor:0x334155, rimColor:0xcbd5e1, glowInt:0.26
+    };
+  }
+  boardMatCache[kind]=out;
+  return out;
+}
+
 function buildBoard3D(){
   clearGroup(tileGroup);
   clearGroup(nodeGroup);
@@ -1313,18 +1567,29 @@ function buildBoard3D(){
   nodeObjects=[];
   pulseOrbs=[];
 
-  const T=THEMES[theme];
+  const BM=getBoardMaterialSet(boardMat);
   const cs=BOARD_SIZE/N;
-  const tileGeo=new THREE.BoxGeometry(cs*0.91,0.14,cs*0.91);
+  const tileGeo=new THREE.BoxGeometry(cs*0.92,0.14,cs*0.92);
+
+  // Update plinth frame material to match selected board material
+  plinthMat.map=BM.frameTex;
+  plinthMat.color.setHex(BM.frameColor);
+  plinthMat.roughness=BM.frameRoughness;
+  plinthMat.metalness=BM.frameMetalness;
+  plinthMat.needsUpdate=true;
+  rimEdges.material.color.setHex(BM.rimColor);
 
   for(let r=0;r<N;r++){
     tileMeshes[r]=[];
     for(let c=0;c<N;c++){
-      const mat=new THREE.MeshStandardMaterial({
-        color:T.tile,emissive:0x000000,emissiveIntensity:0,
-        roughness:T.light?0.45:0.34,metalness:T.light?0.1:0.42
+      const baseHex=(r+c)%2===0 ? BM.tileColorA : BM.tileColorB;
+      const mat=new THREE.MeshPhysicalMaterial({
+        color:baseHex,map:BM.tileTex,emissive:0x000000,emissiveIntensity:0,
+        roughness:BM.roughness,metalness:BM.metalness,
+        clearcoat:BM.clearcoat,clearcoatRoughness:0.12
       });
       const m=new THREE.Mesh(tileGeo,mat);
+      m.userData.baseColor=baseHex;
       const {x,z}=cellToWorld(r,c);
       m.position.set(x,0.11,z);
       tileGroup.add(m);
@@ -1332,9 +1597,30 @@ function buildBoard3D(){
     }
   }
 
-  // Build 3D Endpoint Orbs
+  // Crisp 3D inlaid grid divider bars for unmistakable cell visibility
+  if(showGridLines){
+    const gMat=new THREE.MeshStandardMaterial({
+      color:BM.gridColor,emissive:BM.gridEmissive,emissiveIntensity:0.45,
+      roughness:0.3,metalness:0.4
+    });
+    const barW=Math.max(0.032, cs*0.032);
+    const barH=0.018;
+    const hGeo=new THREE.BoxGeometry(BOARD_SIZE+barW,barH,barW);
+    const vGeo=new THREE.BoxGeometry(barW,barH,BOARD_SIZE+barW);
+    for(let i=0;i<=N;i++){
+      const offset=i*cs - BOARD_SIZE/2;
+      const hb=new THREE.Mesh(hGeo,gMat);
+      hb.position.set(0,BOARD_TOP_Y+0.002,offset);
+      tileGroup.add(hb);
+      const vb=new THREE.Mesh(vGeo,gMat);
+      vb.position.set(offset,BOARD_TOP_Y+0.002,0);
+      tileGroup.add(vb);
+    }
+  }
+
+  // Build 3D Endpoint Marbles
   const socketMat=new THREE.MeshStandardMaterial({
-    color:T.light?0xcbd5e1:0x1e293b,roughness:0.3,metalness:0.75
+    color:BM.socketColor,roughness:0.28,metalness:0.75
   });
   def.p.forEach((pair,i)=>{
     nodeObjects[i]=[];
@@ -1388,15 +1674,15 @@ function rebuildPipes3D(){
   const cs=BOARD_SIZE/N;
   const rad=cs*0.185;
   const pipeY=BOARD_TOP_Y + rad*0.92;
-  const T=THEMES[theme];
+  const BM=getBoardMaterialSet(boardMat);
 
-  // Reset tile glows
+  // Reset tile glows preserving material base color
   for(let r=0;r<N;r++){
     for(let c=0;c<N;c++){
-      const mat=tileMeshes[r][c].material;
-      mat.color.setHex(T.tile);
-      mat.emissive.setHex(0x000000);
-      mat.emissiveIntensity=0;
+      const m=tileMeshes[r][c];
+      m.material.color.setHex(m.userData.baseColor||0xffffff);
+      m.material.emissive.setHex(0x000000);
+      m.material.emissiveIntensity=0;
     }
   }
 
@@ -1409,7 +1695,7 @@ function rebuildPipes3D(){
       p.forEach(([r,c])=>{
         const mat=tileMeshes[r][c].material;
         mat.emissive.copy(cm.color);
-        mat.emissiveIntensity=T.light?0.22:0.32;
+        mat.emissiveIntensity=BM.glowInt;
       });
     }
 
@@ -1901,16 +2187,38 @@ $('mRetry').onclick=()=>load();
 $('prev').onclick=()=>{lvl=(lvl+LEVELS[size].length-1)%LEVELS[size].length;load()};
 $('next').onclick=()=>{lvl=(lvl+1)%LEVELS[size].length;load()};
 $('lvSel').onchange=e=>{lvl=+e.target.value;load()};
-$('bCam').onclick=()=>{
-  topDown=!topDown;
-  $('bCam').textContent=topDown?'Top View':'3D View';
-};
-$('bMute').onclick=()=>{
-  muted=!muted;
+function syncAudioUI(){
   $('bMute').style.opacity=muted?.45:1;
   $('muteSvg').innerHTML=muted
     ?'<path d="M11 5L6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6"/>'
     :'<path d="M11 5L6 9H2v6h4l5 4zM15 9a4 4 0 010 6M18 6a8 8 0 010 12"/>';
+  if($('togSound'))$('togSound').classList.toggle('on',!muted);
+}
+function syncCamUI(){
+  $('bCam').textContent=topDown?'Top View':'3D View';
+  if($('togCam'))$('togCam').classList.toggle('on',topDown);
+}
+function syncSettingsUI(){
+  document.querySelectorAll('#matGrid .mat-card').forEach(b=>b.classList.toggle('on',b.dataset.mat===boardMat));
+  document.querySelectorAll('#themeGrid .theme-chip').forEach(b=>b.classList.toggle('on',b.dataset.theme===theme));
+  $('togGrid').classList.toggle('on',showGridLines);
+  syncCamUI();syncAudioUI();
+}
+function setBoardMaterial(kind){
+  boardMat=kind;
+  localStorage.setItem('flow-board-mat',kind);
+  if(def){buildBoard3D();rebuildPipes3D();}
+  syncSettingsUI();
+}
+$('bCam').onclick=()=>{
+  topDown=!topDown;
+  localStorage.setItem('flow-cam',topDown?'top':'3d');
+  syncCamUI();
+};
+$('bMute').onclick=()=>{
+  muted=!muted;
+  localStorage.setItem('flow-muted',muted?'1':'0');
+  syncAudioUI();
 };
 window.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z')undo();
@@ -1947,12 +2255,36 @@ $('bProg').onclick=openProg;
 $('pClose').onclick=()=>$('prog').classList.remove('show');
 $('prog').onclick=e=>{if(e.target===$('prog'))$('prog').classList.remove('show')};
 
-// Init Selectors
+// Settings Modal
 Object.keys(THEMES).forEach(n=>{
-  const o=document.createElement('option');o.textContent=n;o.value=n;$('themeSel').appendChild(o);
+  const b=document.createElement('button');
+  b.className='theme-chip';b.dataset.theme=n;
+  b.innerHTML='<span class="theme-dot" style="background:'+THEMES[n].accent+';color:'+THEMES[n].accent+'"></span><span>'+n+'</span>';
+  b.onclick=()=>{applyTheme(n);syncSettingsUI();};
+  $('themeGrid').appendChild(b);
 });
-$('themeSel').value=theme;
-$('themeSel').onchange=e=>applyTheme(e.target.value);
+document.querySelectorAll('#matGrid .mat-card').forEach(b=>{
+  b.onclick=()=>setBoardMaterial(b.dataset.mat);
+});
+$('togCam').onclick=()=>$('bCam').click();
+$('togSound').onclick=()=>$('bMute').click();
+$('togGrid').onclick=()=>{
+  showGridLines=!showGridLines;
+  localStorage.setItem('flow-grid-lines',showGridLines?'1':'0');
+  if(def){buildBoard3D();rebuildPipes3D();}
+  syncSettingsUI();
+};
+$('btnResetProg').onclick=()=>{
+  if(!confirm('Reset all saved stars and best move scores on this device?'))return;
+  localStorage.removeItem('flow-progress');
+  [5,6,7,8].forEach(s=>LEVELS[s].forEach((_,i)=>localStorage.removeItem('flow-best-'+s+'-'+i)));
+  buildSel(true);updateHud();
+  showToast('Local progress cleared.');
+};
+$('bSet').onclick=()=>{syncSettingsUI();$('setModal').classList.add('show');};
+$('setClose').onclick=()=>$('setModal').classList.remove('show');
+$('setModal').onclick=e=>{if(e.target===$('setModal'))$('setModal').classList.remove('show')};
+syncSettingsUI();
 
 [5,6,7,8].forEach(s=>{
   const b=document.createElement('button');
@@ -2179,8 +2511,9 @@ function mpCreateRoom(){
       }
     };
     try{window.history.replaceState({},'',location.pathname+'?room='+id.toUpperCase());}catch(e){}
-    setMpStatus('Room live! Share the invite link (max 10 players).');
+    setMpStatus('Room live! Share the invite link or scan the QR code (max 10 players).');
     renderMpUI();
+    renderRoomQR(true);
     showToast('Room '+id.toUpperCase()+' created!');
   });
 
@@ -2359,12 +2692,40 @@ $('mpRenameBtn').onclick=mpRename;
 $('tabLevel').onclick=()=>{mp.tab='level';renderMpUI()};
 $('tabOverall').onclick=()=>{mp.tab='overall';renderMpUI()};
 $('mpLvPick').onchange=e=>{mp.viewLevel=e.target.value;renderMpUI()};
+let lastQrUrl='';
+function getRoomInviteUrl(){
+  if(!mp.roomId)return '';
+  return location.origin+location.pathname+'?room='+mp.roomId.toUpperCase();
+}
+function renderRoomQR(autoShow){
+  const url=getRoomInviteUrl();
+  if(!url)return;
+  if(autoShow)$('mpQrBox').classList.add('show');
+  $('mpQrUrl').textContent=url;
+  if(url===lastQrUrl)return;
+  lastQrUrl=url;
+  const box=$('mpQrCanvas');
+  box.innerHTML='';
+  if(typeof QRCode!=='undefined'){
+    new QRCode(box,{text:url,width:124,height:124,colorDark:'#0f172a',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M});
+  }else{
+    box.innerHTML='<span style="color:#0f172a;font-size:11px;padding:8px">QR unavailable</span>';
+  }
+}
+
 $('mpCopy').onclick=()=>{
-  if(!mp.roomId)return;
-  const url=location.origin+location.pathname+'?room='+mp.roomId.toUpperCase();
+  const url=getRoomInviteUrl();
+  if(!url)return;
+  renderRoomQR(false);
   const doneCopy=()=>{const b=$('mpCopy');b.textContent='Copied!';setTimeout(()=>b.textContent='Copy Invite Link',1600);showToast('Invite link copied!');};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(url).then(doneCopy).catch(()=>prompt('Copy invite link:',url));
   else prompt('Copy invite link:',url);
+};
+$('mpQrBtn').onclick=()=>{
+  const box=$('mpQrBox');
+  const next=!box.classList.contains('show');
+  box.classList.toggle('show',next);
+  if(next)renderRoomQR(false);
 };
 
 applyTheme(theme);
