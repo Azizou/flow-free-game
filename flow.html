@@ -544,35 +544,223 @@ const pulseGroup=new THREE.Group();
 const sparkGroup=new THREE.Group();
 boardRoot.add(tileGroup,nodeGroup,pipeGroup,pulseGroup,sparkGroup);
 
-// Shared geometries
-const unitSphere=new THREE.SphereGeometry(1,22,16);
-const unitCyl=new THREE.CylinderGeometry(1,1,1,16);
-const unitTorus=new THREE.TorusGeometry(1,0.16,10,28);
-const unitRing=new THREE.RingGeometry(0.75,1.0,28);
+// Shared geometries (high-res spheres for glossy glass marbles)
+const unitSphere=new THREE.SphereGeometry(1,36,26);
+const unitCyl=new THREE.CylinderGeometry(1,1,1,20);
+const unitTorus=new THREE.TorusGeometry(1,0.15,12,32);
+const unitRing=new THREE.RingGeometry(0.76,1.0,32);
+
+// Soft radial glow texture for volumetric marble bloom sprites
+function makeGlowTexture(){
+  const c=document.createElement('canvas');c.width=128;c.height=128;
+  const g=c.getContext('2d');
+  const grad=g.createRadialGradient(64,64,4,64,64,64);
+  grad.addColorStop(0,'rgba(255,255,255,0.95)');
+  grad.addColorStop(0.28,'rgba(255,255,255,0.52)');
+  grad.addColorStop(0.62,'rgba(255,255,255,0.14)');
+  grad.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=grad;g.fillRect(0,0,128,128);
+  return new THREE.CanvasTexture(c);
+}
+const glowTex=makeGlowTexture();
+
+// Procedural 256x256 marble texture generator (8 distinct tactile patterns)
+function makeMarbleTextures(hex, patternIdx){
+  const S=256;
+  const base=new THREE.Color(hex);
+  const dark=base.clone().multiplyScalar(0.26);
+  const mid=base.clone().multiplyScalar(0.72);
+  const bright=base.clone().lerp(new THREE.Color(0xffffff),0.58);
+  const hot=base.clone().lerp(new THREE.Color(0xffffff),0.88);
+  const css=c=>'#'+c.getHexString();
+
+  const cMap=document.createElement('canvas');cMap.width=S;cMap.height=S;
+  const g=cMap.getContext('2d');
+  const cEm=document.createElement('canvas');cEm.width=S;cEm.height=S;
+  const e=cEm.getContext('2d');
+
+  // Rich spherical base gradient
+  const bg=g.createLinearGradient(0,0,0,S);
+  bg.addColorStop(0,css(dark));
+  bg.addColorStop(0.5,css(mid));
+  bg.addColorStop(1,css(dark));
+  g.fillStyle=bg;g.fillRect(0,0,S,S);
+
+  e.fillStyle='#181818';e.fillRect(0,0,S,S);
+
+  const p=patternIdx%8;
+  if(p===0){
+    // 0: Solar Swirl — luminous cat's-eye ribbons
+    for(let k=0;k<7;k++){
+      const y0=k*38-20;
+      g.beginPath();e.beginPath();
+      for(let x=0;x<=S;x+=4){
+        const y=y0 + Math.sin(x/S*Math.PI*4 + k*1.1)*24 + Math.cos(x/S*Math.PI*2)*12;
+        x?g.lineTo(x,y):g.moveTo(x,y);
+        x?e.lineTo(x,y):e.moveTo(x,y);
+      }
+      g.strokeStyle=k%2?css(bright):css(hot);g.lineWidth=k%2?12:5;g.stroke();
+      e.strokeStyle=k%2?css(mid):css(hot);e.lineWidth=k%2?10:6;e.stroke();
+    }
+    for(let i=0;i<26;i++){
+      const x=(i*47)%S,y=(i*83)%S;
+      g.fillStyle=css(hot);g.beginPath();g.arc(x,y,2.2,0,7);g.fill();
+      e.fillStyle=css(hot);e.beginPath();e.arc(x,y,2.5,0,7);e.fill();
+    }
+  }else if(p===1){
+    // 1: Cobalt Nebula — flowing cosmic cloud bands + stardust
+    for(let k=0;k<6;k++){
+      const gr=g.createRadialGradient((k*53)%S,(k*71)%S,6,(k*53)%S,(k*71)%S,74);
+      gr.addColorStop(0,css(bright));gr.addColorStop(0.5,css(base));gr.addColorStop(1,'rgba(0,0,0,0)');
+      g.fillStyle=gr;g.fillRect(0,0,S,S);
+      const er=e.createRadialGradient((k*53)%S,(k*71)%S,4,(k*53)%S,(k*71)%S,62);
+      er.addColorStop(0,css(bright));er.addColorStop(1,'rgba(0,0,0,0)');
+      e.fillStyle=er;e.fillRect(0,0,S,S);
+    }
+    for(let i=0;i<55;i++){
+      const x=(i*73+19)%S,y=(i*41+11)%S,r=1+(i%3)*0.9;
+      g.fillStyle='#ffffff';g.beginPath();g.arc(x,y,r,0,7);g.fill();
+      e.fillStyle='#ffffff';e.beginPath();e.arc(x,y,r*1.2,0,7);e.fill();
+    }
+  }else if(p===2){
+    // 2: Emerald Vein — organic malachite/jade marble veins
+    for(let k=0;k<10;k++){
+      g.beginPath();e.beginPath();
+      for(let y=0;y<=S;y+=4){
+        const x=(k*28 + Math.sin(y/S*Math.PI*4 + k)*22 + Math.sin(y/S*Math.PI*8)*8 + S*2)%S;
+        y?g.lineTo(x,y):g.moveTo(x,y);
+        y?e.lineTo(x,y):e.moveTo(x,y);
+      }
+      g.strokeStyle=k%3===0?css(hot):(k%2?css(dark):css(bright));
+      g.lineWidth=k%3===0?4:11;g.stroke();
+      if(k%3===0){e.strokeStyle=css(bright);e.lineWidth=5;e.stroke();}
+    }
+  }else if(p===3){
+    // 3: Magma Crackle — volcanic obsidian plates with glowing lava fissures
+    g.fillStyle=css(dark);g.fillRect(0,0,S,S);
+    e.fillStyle='#080202';e.fillRect(0,0,S,S);
+    for(let k=0;k<14;k++){
+      g.beginPath();e.beginPath();
+      let x=(k*37)%S,y=(k*23)%S;
+      g.moveTo(x,y);e.moveTo(x,y);
+      for(let s=0;s<6;s++){
+        x+=(Math.sin(k*2.1+s*1.7))*42;
+        y+=(Math.cos(k*1.3+s*2.3))*42;
+        g.lineTo(x,y);e.lineTo(x,y);
+      }
+      g.strokeStyle=css(base);g.lineWidth=10;g.stroke();
+      g.strokeStyle=css(hot);g.lineWidth=3.5;g.stroke();
+      e.strokeStyle=css(bright);e.lineWidth=7;e.stroke();
+      e.strokeStyle='#ffffff';e.lineWidth=2.5;e.stroke();
+    }
+  }else if(p===4){
+    // 4: Tiger Agate — warm concentric wavy mineral bands
+    for(let y=0;y<S;y+=16){
+      g.beginPath();e.beginPath();
+      for(let x=0;x<=S;x+=4){
+        const yy=y + Math.sin(x/S*Math.PI*4)*10;
+        x?g.lineTo(x,yy):g.moveTo(x,yy);
+        x?e.lineTo(x,yy):e.moveTo(x,yy);
+      }
+      const band=(y/16)%3;
+      g.strokeStyle=band===0?css(hot):(band===1?css(base):css(dark));
+      g.lineWidth=band===0?5:11;g.stroke();
+      if(band===0){e.strokeStyle=css(bright);e.lineWidth=6;e.stroke();}
+    }
+  }else if(p===5){
+    // 5: Frost Prism — crystalline diamond/ice facets
+    const step=32;
+    for(let y=0;y<S;y+=step){
+      for(let x=0;x<S;x+=step){
+        const sh=((x/step+y/step)%3);
+        g.fillStyle=sh===0?css(bright):(sh===1?css(base):css(mid));
+        g.beginPath();
+        g.moveTo(x+step/2,y);g.lineTo(x+step,y+step/2);
+        g.lineTo(x+step/2,y+step);g.lineTo(x,y+step/2);g.closePath();
+        g.fill();
+        g.strokeStyle=css(hot);g.lineWidth=2;g.stroke();
+        if(sh===0){
+          e.strokeStyle=css(bright);e.lineWidth=2.5;
+          e.beginPath();
+          e.moveTo(x+step/2,y);e.lineTo(x+step,y+step/2);
+          e.lineTo(x+step/2,y+step);e.lineTo(x,y+step/2);e.closePath();
+          e.stroke();
+        }
+      }
+    }
+  }else if(p===6){
+    // 6: Plasma Helix — twin glowing diagonal energy spirals
+    for(let k=-S;k<S*2;k+=36){
+      g.strokeStyle=css(bright);g.lineWidth=11;
+      g.beginPath();g.moveTo(k,0);g.lineTo(k+S,S);g.stroke();
+      g.strokeStyle=css(hot);g.lineWidth=3.5;
+      g.beginPath();g.moveTo(k,0);g.lineTo(k+S,S);g.stroke();
+      e.strokeStyle=css(bright);e.lineWidth=7;
+      e.beginPath();e.moveTo(k,0);e.lineTo(k+S,S);e.stroke();
+      // counter ribbon
+      g.strokeStyle=css(dark);g.lineWidth=6;
+      g.beginPath();g.moveTo(k+18,S);g.lineTo(k+18+S,0);g.stroke();
+    }
+  }else{
+    // 7: Amethyst Geode — glowing constellation dots & rings
+    for(let i=0;i<22;i++){
+      const x=(i*67+17)%S,y=(i*97+29)%S,r=7+(i%4)*5;
+      g.strokeStyle=css(bright);g.lineWidth=3;
+      g.beginPath();g.arc(x,y,r,0,7);g.stroke();
+      g.fillStyle=css(hot);g.beginPath();g.arc(x,y,3.2,0,7);g.fill();
+      e.strokeStyle=css(mid);e.lineWidth=3;
+      e.beginPath();e.arc(x,y,r,0,7);e.stroke();
+      e.fillStyle=css(hot);e.beginPath();e.arc(x,y,3.5,0,7);e.fill();
+    }
+  }
+
+  const mapTex=new THREE.CanvasTexture(cMap);
+  mapTex.wrapS=mapTex.wrapT=THREE.RepeatWrapping;
+  mapTex.colorSpace=THREE.SRGBColorSpace;
+  const emTex=new THREE.CanvasTexture(cEm);
+  emTex.wrapS=emTex.wrapT=THREE.RepeatWrapping;
+  emTex.colorSpace=THREE.SRGBColorSpace;
+  return {mapTex,emTex};
+}
 
 // Dynamic scene caches
 let tileMeshes=[]; // 2D [r][c]
-let nodeObjects=[]; // per color: [{orb,halo,socket,r,c}]
-let colorMats=[]; // per color index: {pipe,orb,halo}
+let nodeObjects=[]; // per color: [{grp,orb,halo,glow,r,c,baseY,pop,rotAxis}]
+let colorMats=[]; // per color index: {color,pipe,orb,halo,glowMat,pulse,mapTex,emTex}
 let pulseOrbs=[]; // animated energy beads on completed pipes
 let sparks=[]; // active burst particles
 let cursorMesh=null;
 
 function rebuildColorMaterials(){
-  colorMats=COLORS.map(hex=>{
+  const isLight=!!THEMES[theme].light;
+  colorMats=COLORS.map((hex,idx)=>{
     const col=new THREE.Color(hex);
+    const {mapTex,emTex}=makeMarbleTextures(hex,idx);
+    const pipeTex=mapTex.clone();
+    pipeTex.needsUpdate=true;
+    pipeTex.wrapS=pipeTex.wrapT=THREE.RepeatWrapping;
+    pipeTex.repeat.set(1,2);
     return {
       color:col,
-      pipe:new THREE.MeshStandardMaterial({
-        color:col,emissive:col,emissiveIntensity:0.32,
-        roughness:0.22,metalness:0.25
+      mapTex,emTex,pipeTex,
+      pipe:new THREE.MeshPhysicalMaterial({
+        color:0xffffff,map:pipeTex,
+        emissive:col,emissiveMap:emTex,emissiveIntensity:isLight?0.28:0.45,
+        roughness:0.16,metalness:0.12,clearcoat:0.85,clearcoatRoughness:0.08
       }),
-      orb:new THREE.MeshStandardMaterial({
-        color:col,emissive:col,emissiveIntensity:0.55,
-        roughness:0.15,metalness:0.2
+      orb:new THREE.MeshPhysicalMaterial({
+        color:0xffffff,map:mapTex,
+        emissive:col,emissiveMap:emTex,emissiveIntensity:isLight?0.35:0.68,
+        roughness:0.12,metalness:0.10,clearcoat:1.0,clearcoatRoughness:0.05
       }),
       halo:new THREE.MeshBasicMaterial({
-        color:col,transparent:true,opacity:0.42,side:THREE.DoubleSide
+        color:col,transparent:true,opacity:0.48,side:THREE.DoubleSide
+      }),
+      glowMat:new THREE.SpriteMaterial({
+        map:glowTex,color:col,transparent:true,
+        opacity:isLight?0.34:0.62,
+        blending:isLight?THREE.NormalBlending:THREE.AdditiveBlending,
+        depthWrite:false
       }),
       pulse:new THREE.MeshBasicMaterial({color:0xffffff})
     };
@@ -627,7 +815,7 @@ function buildBoard3D(){
   def.p.forEach((pair,i)=>{
     nodeObjects[i]=[];
     const cm=colorMats[i%colorMats.length];
-    pair.forEach(([r,c])=>{
+    pair.forEach(([r,c],idx)=>{
       const {x,z}=cellToWorld(r,c);
       const grp=new THREE.Group();
       grp.position.set(x,BOARD_TOP_Y,z);
@@ -639,18 +827,24 @@ function buildBoard3D(){
       grp.add(socket);
 
       const orb=new THREE.Mesh(unitSphere,cm.orb);
-      orb.scale.setScalar(cs*0.26);
-      orb.position.y=cs*0.25;
+      orb.scale.setScalar(cs*0.29);
+      orb.position.y=cs*0.29;
+      orb.rotation.set(0.35 + i*0.4, idx*1.5, 0.25);
       grp.add(orb);
+
+      const glow=new THREE.Sprite(cm.glowMat);
+      glow.scale.setScalar(cs*1.05);
+      glow.position.y=cs*0.30;
+      grp.add(glow);
 
       const halo=new THREE.Mesh(unitRing,cm.halo);
       halo.rotation.x=-Math.PI/2;
-      halo.scale.setScalar(cs*0.40);
+      halo.scale.setScalar(cs*0.42);
       halo.position.y=0.025;
       grp.add(halo);
 
       nodeGroup.add(grp);
-      nodeObjects[i].push({grp,orb,halo,r,c,baseY:cs*0.25,pop:0});
+      nodeObjects[i].push({grp,orb,halo,glow,r,c,baseY:cs*0.29,pop:0});
     });
   });
 
@@ -877,19 +1071,34 @@ function animate(){
   }
   starField.rotation.y=t*0.015;
 
-  // Animate Endpoint Orbs
+  // Animate Textured 3D Marbles & Glow Auras
   nodeObjects.forEach((pair,i)=>{
     const isDone=done[i];
+    const spin=isDone ? 1.15 : 0.42;
     pair.forEach((n,idx)=>{
-      const bob=Math.sin(t*2.6 + i*1.2 + idx)*0.028;
+      const bob=Math.sin(t*2.4 + i*1.2 + idx)*0.025;
       n.orb.position.y=n.baseY + bob;
-      const pulse=isDone ? (1.06 + Math.sin(t*4.5+i)*0.06) : (1.0 + Math.sin(t*2.2+i)*0.03);
+      n.orb.rotation.y+=dt*spin*(idx%2?1:-1);
+      n.orb.rotation.x+=dt*spin*0.35;
+      const pulse=isDone ? (1.06 + Math.sin(t*4.2+i)*0.05) : (1.0 + Math.sin(t*2.1+i)*0.025);
       if(n.pop>0){n.pop=Math.max(0,n.pop-dt*3.5);}
       const cs=BOARD_SIZE/N;
-      n.orb.scale.setScalar(cs*0.26*(pulse + n.pop*0.28));
-      n.halo.scale.setScalar(cs*(isDone?0.44:0.38)*(1+Math.sin(t*3+i)*0.07));
+      n.orb.scale.setScalar(cs*0.29*(pulse + n.pop*0.28));
+      n.halo.scale.setScalar(cs*(isDone?0.46:0.40)*(1+Math.sin(t*3+i)*0.07));
+      if(n.glow){
+        n.glow.position.y=n.baseY + bob;
+        const gScale=cs*(isDone?1.25:0.98)*(1 + Math.sin(t*3.2+i+idx)*0.08 + n.pop*0.35);
+        n.glow.scale.setScalar(gScale);
+      }
     });
   });
+
+  // Flow procedural texture gently along pipes
+  for(let i=0;i<colorMats.length;i++){
+    if(colorMats[i] && colorMats[i].pipeTex){
+      colorMats[i].pipeTex.offset.y = (t * (done[i] ? 0.45 : 0.12)) % 1;
+    }
+  }
 
   // Hover tile subtle highlight
   if(hoverCell && !solved && tileMeshes.length){
