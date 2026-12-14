@@ -430,6 +430,34 @@ body.light .qr-box,body.light .mat-card,body.light .theme-chip,body.light .set-r
 body.light .qr-url{background:rgba(15,23,42,0.07)}
 body.light .toggle{background:rgba(15,23,42,0.22)}
 
+/* Pre-Start Play Gate Overlay */
+#startGate{
+  position:fixed;inset:0;z-index:12;pointer-events:none;
+  display:none;align-items:center;justify-content:center;
+}
+#startGate.show{display:flex}
+.start-card{
+  pointer-events:auto;text-align:center;
+  background:var(--glass-strong);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+  border:1px solid var(--border-hi);border-radius:22px;
+  padding:22px 30px;min-width:230px;
+  box-shadow:0 18px 50px rgba(0,0,0,0.55);
+  animation:popIn .26s cubic-bezier(.22,1,.36,1);
+}
+.start-lv{font-size:12px;text-transform:uppercase;letter-spacing:1.4px;color:var(--muted);font-weight:600}
+.start-best{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--gold);margin:6px 0 14px;min-height:16px}
+.play-btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  width:100%;height:46px;padding:0 26px;border-radius:14px;border:none;
+  background:linear-gradient(135deg,#38bdf8,#6366f1);color:#fff;
+  font:700 16px 'Space Grotesk',sans-serif;letter-spacing:.6px;
+  cursor:pointer;box-shadow:0 8px 26px rgba(99,102,241,0.5);
+  transition:transform .16s ease,filter .16s ease;
+}
+.play-btn:hover{filter:brightness(1.1);transform:translateY(-2px)}
+.play-btn:active{transform:translateY(0)}
+.start-hint{font-size:11px;color:var(--muted);margin-top:10px}
+
 @media(max-width:600px){
   #ui{padding:10px 10px max(10px,env(safe-area-inset-bottom))}
   .brand{padding:6px 10px;font-size:14px}
@@ -467,6 +495,7 @@ body.light .toggle{background:rgba(15,23,42,0.22)}
       <div class="hud">
         <span class="stat">flows <b id="hFlows">0/5</b></span>
         <span class="stat">moves <b id="hMoves">0</b></span>
+        <span class="stat">time <b id="hTime">0:00.0</b></span>
         <span class="stat">best <b id="hBest">-</b></span>
         <span class="stat">pipe <b id="hPipe">0%</b></span>
       </div>
@@ -502,6 +531,16 @@ body.light .toggle{background:rgba(15,23,42,0.22)}
   </div>
 </div>
 
+<!-- Pre-Start Play Gate -->
+<div id="startGate">
+  <div class="start-card">
+    <div class="start-lv" id="startLv">5×5 · LEVEL 1</div>
+    <div class="start-best" id="startBest"></div>
+    <button id="bStart" class="play-btn">▶ Play</button>
+    <div class="start-hint">Marbles reveal &amp; timer starts on Play</div>
+  </div>
+</div>
+
 <!-- Level Complete Modal -->
 <div id="modal" class="overlay">
   <div class="modal-card">
@@ -510,7 +549,9 @@ body.light .toggle{background:rgba(15,23,42,0.22)}
     <div class="perfect" id="mPerfect"></div>
     <div class="modal-stats">
       <div class="mstat"><span>Moves</span><b id="mMoves">0</b></div>
-      <div class="mstat"><span>Best</span><b id="mBest">-</b></div>
+      <div class="mstat"><span>Time</span><b id="mTime">0:00.0</b></div>
+      <div class="mstat"><span>Best Moves</span><b id="mBest">-</b></div>
+      <div class="mstat"><span>Best Time</span><b id="mBestTime">-</b></div>
     </div>
     <div class="last-msg" id="mLast"></div>
     <div class="modal-actions">
@@ -718,6 +759,15 @@ let size=5,lvl=0,N=5,def,paths=[],done=[],moves=0,history=[],hintsLeft=3,hinted=
 let muted=localStorage.getItem('flow-muted')==='1';
 let minMoves=5;
 let topDown=localStorage.getItem('flow-cam')==='top', hoverCell=null;
+let started=false, startTime=0, elapsedMs=0;
+function fmtTime(ms){
+  if(!ms || ms<=0)return '0:00.0';
+  const totalSec=Math.floor(ms/1000);
+  const m=Math.floor(totalSec/60);
+  const s=totalSec%60;
+  const d=Math.floor((ms%1000)/100);
+  return m+':'+String(s).padStart(2,'0')+'.'+d;
+}
 
 // ---- Audio (Web Audio API)
 let AC;
@@ -1872,6 +1922,12 @@ function animate(){
   camera.position.copy(camPosCur);
   camera.lookAt(camLookCur);
 
+  // Update live HUD timer while playing
+  if(started && !solved){
+    elapsedMs=performance.now()-startTime;
+    const ht=$('hTime');if(ht)ht.textContent=fmtTime(elapsedMs);
+  }
+
   // Subtle floating breath on board
   boardRoot.position.y=Math.sin(t*1.4)*0.055;
 
@@ -2008,10 +2064,11 @@ function updateHud(){
   $('hMoves').textContent=moves;
   $('hBest').textContent=localStorage.getItem(bestKey())||'-';
   $('hPipe').textContent=pct+'%';
+  $('hTime').textContent=fmtTime(elapsedMs);
   $('pipeFill').style.width=pct+'%';
   $('hintN').textContent=hintsLeft;
-  $('bHint').disabled=hintsLeft<=0||solved;
-  $('bUndo').disabled=!history.length||solved;
+  $('bHint').disabled=!started||hintsLeft<=0||solved;
+  $('bUndo').disabled=!started||!history.length||solved;
   $('lvSel').value=lvl;
   $('lastTag').classList.toggle('show',!hasNext());
   document.querySelectorAll('#sizes button').forEach(b=>b.classList.toggle('on',+b.dataset.s===size));
@@ -2023,12 +2080,33 @@ function load(){
   paths=def.p.map(()=>[]);
   done=def.p.map(()=>false);
   moves=0;history=[];solved=false;hinted=new Set();drawing=null;
+  started=false;startTime=0;elapsedMs=0;
   minMoves=def.p.length;
   $('modal').classList.remove('show');
   buildBoard3D();
+  nodeGroup.visible=false;
   rebuildPipes3D();
+  // Show pre-start Play gate with previous best if any
+  const prevRec=getProg()[size+'-'+lvl];
+  $('startLv').textContent=size+'×'+size+' · LEVEL '+(lvl+1);
+  $('startBest').textContent=prevRec
+    ? ('Best: '+prevRec.best+'m'+(prevRec.bestTime?' · '+fmtTime(prevRec.bestTime):'')+' · '+'★'.repeat(prevRec.stars))
+    : '';
+  $('startGate').classList.add('show');
   updateHud();
   if(typeof mpReportLevel==='function')mpReportLevel(size+'-'+lvl);
+}
+
+function startLevel(){
+  if(started||solved)return;
+  started=true;
+  elapsedMs=0;
+  startTime=performance.now();
+  $('startGate').classList.remove('show');
+  nodeGroup.visible=true;
+  nodeObjects.forEach(pair=>pair.forEach(n=>{n.pop=1.15;}));
+  sPop();
+  updateHud();
 }
 
 function truncate(i,idx){
@@ -2037,7 +2115,7 @@ function truncate(i,idx){
 }
 
 function pointerDown(e){
-  if(solved)return;
+  if(!started||solved)return;
   const [r,c]=pointerToCell(e);
   if(!inb(r,c))return;
   const before=snapshot();
@@ -2128,16 +2206,21 @@ function checkWin(){
   if(!g.every(r=>r.every(v=>v>=0)))return;
   if(drawing){setTimeout(checkWin,50);return;}
   solved=true;
+  const finalTimeMs=Math.max(100,Math.round(startTime?(performance.now()-startTime):elapsedMs));
+  elapsedMs=finalTimeMs;
   const stars=calcStars(moves,hinted.size>0);
   const P=getProg(),pk=size+'-'+lvl;
+  const prevBestTime=(P[pk]&&P[pk].bestTime)||0;
+  const newBestTime=prevBestTime?Math.min(prevBestTime,finalTimeMs):finalTimeMs;
   P[pk]={
     best:Math.min(moves,(P[pk]&&P[pk].best)||1e9),
-    stars:Math.max(stars,(P[pk]&&P[pk].stars)||0)
+    stars:Math.max(stars,(P[pk]&&P[pk].stars)||0),
+    bestTime:newBestTime
   };
   localStorage.setItem('flow-progress',JSON.stringify(P));
   const b=+localStorage.getItem(bestKey())||0;
   if(!b||moves<b)localStorage.setItem(bestKey(),moves);
-  if(typeof mpReportScore==='function')mpReportScore(pk,moves,stars);
+  if(typeof mpReportScore==='function')mpReportScore(pk,moves,stars,finalTimeMs);
   buildSel(true);
   updateHud();
   spawnWinCelebration();
@@ -2147,7 +2230,9 @@ function checkWin(){
     $('mStars').innerHTML=starStr(stars);
     $('mPerfect').textContent=perfect?'★ PERFECT ★':'';
     $('mMoves').textContent=moves+' / '+minMoves;
+    $('mTime').textContent=fmtTime(finalTimeMs);
     $('mBest').textContent=localStorage.getItem(bestKey());
+    $('mBestTime').textContent=fmtTime(newBestTime);
     $('mLast').textContent=hasNext()?'':'🏆 You completed the final '+size+'×'+size+' level!';
     $('mNext').textContent=hasNext()?'Next Level':'Back to Level 1';
     $('modal').classList.add('show');
@@ -2162,14 +2247,14 @@ canvas.addEventListener('contextmenu',e=>e.preventDefault());
 
 // ---- Controls
 function undo(){
-  if(!history.length||solved)return;
+  if(!started||!history.length||solved)return;
   restore(history.pop());
   moves=Math.max(0,moves-1);
   rebuildPipes3D();updateHud();
 }
 
 function hint(){
-  if(hintsLeft<=0||solved)return;
+  if(!started||hintsLeft<=0||solved)return;
   const sol=def.s;
   let pick=-1;
   for(let i=0;i<sol.length;i++)if(!done[i]){pick=i;break;}
@@ -2196,6 +2281,7 @@ function nextLevel(){
   hintsLeft=3;load();
 }
 
+$('bStart').onclick=startLevel;
 $('bUndo').onclick=undo;
 $('bHint').onclick=hint;
 $('bRestart').onclick=()=>load();
@@ -2256,7 +2342,7 @@ function openProg(){
       html+='<button data-s="'+s+'" data-l="'+i+'" class="'+cls+'">'+
         '<span>'+(i+1)+'</span>'+
         '<span class="s">'+(r?starStr(r.stars):'<i>★★★</i>')+'</span>'+
-        '<span class="mb">'+(r?r.best+'m':'-')+'</span>'+
+        '<span class="mb">'+(r?(r.best+'m'+(r.bestTime?' · '+fmtTime(r.bestTime):'')):'-')+'</span>'+
       '</button>';
     });
     html+='</div>';
@@ -2367,7 +2453,7 @@ function setPlayerName(n){
 function getLocalScoresForRoom(){
   const P=getProg(), out={};
   Object.keys(P).forEach(k=>{
-    if(P[k]&&P[k].stars)out[k]={best:P[k].best,stars:P[k].stars,ts:Date.now()};
+    if(P[k]&&P[k].stars)out[k]={best:P[k].best,stars:P[k].stars,timeMs:P[k].bestTime||0,ts:Date.now()};
   });
   return out;
 }
@@ -2462,6 +2548,8 @@ function renderMpUI(){
       if(a.sc&&b.sc){
         if(b.sc.stars!==a.sc.stars)return b.sc.stars-a.sc.stars;
         if(a.sc.best!==b.sc.best)return a.sc.best-b.sc.best;
+        const ta=a.sc.timeMs||1e12, tb=b.sc.timeMs||1e12;
+        if(ta!==tb)return ta-tb;
         return (a.sc.ts||0)-(b.sc.ts||0);
       }
       if(a.p.online!==b.p.online)return a.p.online?-1:1;
@@ -2472,11 +2560,12 @@ function renderMpUI(){
       const isMe=p.id===mp.myId;
       const badge=p.isHost?'<span class="mp-tag host" style="padding:1px 5px;font-size:9px">HOST</span>':'';
       const curTag=p.online?`<span class="lb-sub">${lvLabel(p.currentLevel||'5-0')}</span>`:'<span class="lb-sub">offline</span>';
+      const scoreTxt=sc?(sc.best+'m'+(sc.timeMs?' · '+fmtTime(sc.timeMs):'')):'—';
       rows+=`<div class="lb-row ${isMe?'me':''} ${p.online?'':'off'}">
         <div class="lb-rank">${medal}</div>
         <div class="lb-name"><span class="mp-dot ${p.online?'live':''}"></span><span>${escHtml(p.name)}${isMe?' (You)':''}</span>${badge} ${curTag}</div>
         <div class="lb-stars">${sc?starStr(sc.stars):'<i>★★★</i>'}</div>
-        <div class="lb-score">${sc?sc.best+'m':'—'}</div>
+        <div class="lb-score">${scoreTxt}</div>
       </div>`;
     });
   }else{
@@ -2485,22 +2574,25 @@ function renderMpUI(){
       const stars=vals.reduce((a,x)=>a+(x.stars||0),0);
       const solved=vals.length;
       const totMoves=vals.reduce((a,x)=>a+(x.best||0),0);
-      return {p,stars,solved,totMoves};
+      const totTime=vals.reduce((a,x)=>a+(x.timeMs||0),0);
+      return {p,stars,solved,totMoves,totTime};
     }).sort((a,b)=>{
       if(b.stars!==a.stars)return b.stars-a.stars;
       if(b.solved!==a.solved)return b.solved-a.solved;
       if(a.totMoves!==b.totMoves)return a.totMoves-b.totMoves;
+      if(a.totTime!==b.totTime)return a.totTime-b.totTime;
       return a.p.name.localeCompare(b.p.name);
     });
-    ranked.forEach(({p,stars,solved,totMoves},idx)=>{
+    ranked.forEach(({p,stars,solved,totMoves,totTime},idx)=>{
       const medal=idx===0?'🥇':idx===1?'🥈':idx===2?'🥉':'#'+(idx+1);
       const isMe=p.id===mp.myId;
       const badge=p.isHost?'<span class="mp-tag host" style="padding:1px 5px;font-size:9px">HOST</span>':'';
+      const scoreTxt=solved?(totMoves+'m'+(totTime?' · '+fmtTime(totTime):'')):'—';
       rows+=`<div class="lb-row ${isMe?'me':''} ${p.online?'':'off'}">
         <div class="lb-rank">${medal}</div>
         <div class="lb-name"><span class="mp-dot ${p.online?'live':''}"></span><span>${escHtml(p.name)}${isMe?' (You)':''}</span>${badge} <span class="lb-sub">${solved} solved</span></div>
         <div class="lb-stars">★ ${stars}</div>
-        <div class="lb-score">${solved?totMoves+'m':'—'}</div>
+        <div class="lb-score">${scoreTxt}</div>
       </div>`;
     });
   }
@@ -2539,12 +2631,14 @@ function hostBroadcast(msg){
   }
 }
 
-function hostMergeScore(pid, lk, best, stars, ts){
+function hostMergeScore(pid, lk, best, stars, timeMs, ts){
   const pl=mp.state&&mp.state.players[pid];
   if(!pl)return;
   const prev=pl.scores[lk];
-  if(!prev || stars>prev.stars || (stars===prev.stars && best<prev.best)){
-    pl.scores[lk]={best,stars,ts:ts||Date.now()};
+  const pt=(prev&&prev.timeMs)||1e12, nt=timeMs||1e12;
+  const better=!prev || stars>prev.stars || (stars===prev.stars && best<prev.best) || (stars===prev.stars && best===prev.best && nt<pt);
+  if(better){
+    pl.scores[lk]={best,stars,timeMs:timeMs||0,ts:ts||Date.now()};
   }
 }
 
@@ -2573,9 +2667,10 @@ function hostHandleIncoming(senderId, data, directSend){
     showToast(ev);
     renderMpUI();
   }else if(data.type==='score'){
-    hostMergeScore(senderId,data.levelKey,data.best,data.stars,data.ts);
+    hostMergeScore(senderId,data.levelKey,data.best,data.stars,data.timeMs||0,data.ts);
     const pl=mp.state.players[senderId];
-    const ev=(pl?pl.name:'Player')+' solved '+lvLabel(data.levelKey)+' ('+data.best+'m · '+'★'.repeat(data.stars)+')';
+    const tPart=data.timeMs?(' · '+fmtTime(data.timeMs)):'';
+    const ev=(pl?pl.name:'Player')+' solved '+lvLabel(data.levelKey)+' ('+data.best+'m'+tPart+' · '+'★'.repeat(data.stars)+')';
     hostBroadcast({type:'state',state:mp.state});
     hostBroadcast({type:'event',text:ev});
     showToast(ev);
@@ -2801,16 +2896,17 @@ function mpReportLevel(lk){
   }
 }
 
-function mpReportScore(lk, best, stars){
+function mpReportScore(lk, best, stars, timeMs){
   if(!mp.role||!mp.state)return;
   if(mp.role==='host'){
-    hostMergeScore(mp.myId,lk,best,stars,Date.now());
-    const ev=getPlayerName()+' solved '+lvLabel(lk)+' ('+best+'m · '+'★'.repeat(stars)+')';
+    hostMergeScore(mp.myId,lk,best,stars,timeMs||0,Date.now());
+    const tPart=timeMs?(' · '+fmtTime(timeMs)):'';
+    const ev=getPlayerName()+' solved '+lvLabel(lk)+' ('+best+'m'+tPart+' · '+'★'.repeat(stars)+')';
     hostBroadcast({type:'state',state:mp.state});
     hostBroadcast({type:'event',text:ev});
     renderMpUI();
   }else{
-    guestSendToHost({type:'score',levelKey:lk,best,stars,ts:Date.now()});
+    guestSendToHost({type:'score',levelKey:lk,best,stars,timeMs:timeMs||0,ts:Date.now()});
   }
 }
 
