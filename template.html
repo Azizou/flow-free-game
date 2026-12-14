@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Flow</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:#ddd;font-family:system-ui,Segoe UI,Roboto,sans-serif;user-select:none;-webkit-user-select:none}
+#app{max-width:560px;margin:0 auto;padding:12px;display:flex;flex-direction:column;align-items:center;gap:10px;min-height:100%}
+.sizes{display:flex;gap:6px}
+.sizes button,.bar button{background:#111;border:1px solid #444;color:#ddd;border-radius:8px;cursor:pointer;font:inherit}
+.sizes button{padding:6px 12px}
+.sizes button.on{border-color:#fff;color:#fff;background:#222}
+.hud{display:flex;justify-content:space-between;width:100%;font-size:15px;letter-spacing:.5px;padding:0 4px}
+.hud b{color:#fff;font-weight:600}
+.hud span{white-space:nowrap}
+#wrap{width:100%;aspect-ratio:1;max-width:520px}
+canvas{width:100%;height:100%;touch-action:none;display:block;background:#000;border:2px solid #444;border-radius:4px}
+.bar{display:flex;gap:10px;width:100%;justify-content:center;flex-wrap:wrap}
+.bar button{width:58px;height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;gap:2px;position:relative}
+.bar button svg{width:22px;height:22px;stroke:#ddd;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.bar button:hover{background:#222;border-color:#888}
+.bar button:disabled{opacity:.35;cursor:default}
+.badge{position:absolute;top:-6px;right:-6px;background:#e53935;color:#fff;border-radius:10px;font-size:11px;padding:1px 6px}
+.lv{display:flex;align-items:center;gap:8px;font-size:14px}
+.lv button{background:#111;border:1px solid #444;color:#ddd;border-radius:6px;width:30px;height:28px;cursor:pointer}
+.lv select{background:#111;color:#ddd;border:1px solid #444;border-radius:6px;padding:4px 8px;font:inherit}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;z-index:5}
+#modal.show{display:flex}
+.card{background:#111;border:1px solid #444;border-radius:16px;padding:28px 36px;text-align:center;min-width:260px;animation:pop .3s}
+@keyframes pop{from{transform:scale(.8);opacity:0}to{transform:none;opacity:1}}
+.card h2{margin:0 0 8px;font-size:26px;color:#fff}
+.card .perfect{color:#ffd600;font-weight:700;margin:6px 0}
+.card p{margin:6px 0;color:#bbb}
+.card button{margin:14px 6px 0;padding:10px 20px;border-radius:10px;border:1px solid #666;background:#222;color:#fff;font:inherit;cursor:pointer}
+.card button.pri{background:#1e88e5;border-color:#1e88e5}
+</style></head><body>
+<div id="app">
+<div class="sizes" id="sizes"></div>
+<div class="hud"><span>flows: <b id="hFlows">0/0</b></span><span>moves: <b id="hMoves">0</b></span><span>best: <b id="hBest">-</b></span><span>pipe: <b id="hPipe">0%</b></span></div>
+<div id="wrap"><canvas id="cv"></canvas></div>
+<div class="lv"><button id="prev">‹</button><select id="lvSel"></select><button id="next">›</button></div>
+<div class="bar">
+<button id="bUndo" title="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg>undo</button>
+<button id="bHint" title="Hint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.800 1-2.500A6 6 0 0012 3z"/></svg>hint<span class="badge" id="hintN">3</span></button>
+<button id="bRestart" title="Restart"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 109-9 9 9 0 00-6.400 2.600L3 8"/><path d="M3 3v5h5"/></svg>restart</button>
+<button id="bNext" title="Next level"><svg viewBox="0 0 24 24"><path d="M5 4l10 8-10 8zM19 5v14"/></svg>next</button>
+<button id="bMute" title="Mute"><svg viewBox="0 0 24 24" id="muteSvg"><path d="M11 5L6 9H2v6h4l5 4zM15 9a4 4 0 010 6M18 6a8 8 0 010 12"/></svg>sound</button>
+</div></div>
+<div id="modal"><div class="card"><h2>Level Complete!</h2><div class="perfect" id="mPerfect"></div><p id="mMoves"></p><p id="mBest"></p><button id="mRetry">Replay</button><button class="pri" id="mNext">Next Level</button></div></div>
+<script>
+const LEVELS=/*LEVELS*/;
+const COLORS=['#ff1744','#2979ff','#00e03c','#ffea00','#ff9100','#00e5ff','#e040fb','#a1887f'];
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+let size=5,lvl=0,N,def,paths,done,moves,history,hintsLeft,hinted,drawing=null,solved=false,muted=false,minMoves;
+const key=(r,c)=>r+','+c;
+// ---- audio
+let AC;
+function tone(f,d=.1,type='sine',v=.06,t0=0,slide){if(muted)return;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime+t0;o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(slide,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(AC.destination);o.start(t);o.stop(t+d)}catch(e){}}
+const sClick=()=>tone(900,.03,'square',.015);
+const sPop=()=>tone(300,.14,'sine',.12,0,700);
+const sWin=()=>[523,659,784,1047].forEach((f,i)=>tone(f,.5,'sine',.08,i*.12));
+// ---- state
+function load(){
+  def=LEVELS[size][lvl];N=size;
+  paths=def.p.map(p=>[]);done=def.p.map(()=>false);
+  moves=0;history=[];solved=false;hinted=new Set();drawing=null;
+  minMoves=def.p.length;
+  $('modal').classList.remove('show');
+  updateHud();draw();
+}
+function owner(){const g=Array.from({length:N},()=>Array(N).fill(-1));paths.forEach((p,i)=>p.forEach(([r,c])=>g[r][c]=i));return g}
+function dotAt(r,c){for(let i=0;i<def.p.length;i++)for(let e=0;e<2;e++){const d=def.p[i][e];if(d[0]===r&&d[1]===c)return [i,e]}return null}
+function snapshot(){return JSON.stringify({paths,done})}
+function restore(s){const o=JSON.parse(s);paths=o.paths;done=o.done}
+function bestKey(){return 'flow-best-'+size+'-'+lvl}
+function updateHud(){
+  const g=owner();let filled=0;g.forEach(r=>r.forEach(v=>{if(v>=0)filled++}));
+  const nd=done.filter(x=>x).length;
+  $('hFlows').textContent=nd+'/'+def.p.length;
+  $('hMoves').textContent=moves;
+  $('hBest').textContent=localStorage.getItem(bestKey())||'-';
+  $('hPipe').textContent=Math.round(filled/(N*N)*100)+'%';
+  $('hintN').textContent=hintsLeft;$('bHint').disabled=hintsLeft<=0||solved;
+  $('bUndo').disabled=!history.length;
+  $('lvSel').value=lvl;
+  document.querySelectorAll('#sizes button').forEach(b=>b.classList.toggle('on',+b.dataset.s===size));
+}
+// ---- drawing
+let cell,pad=0;
+function layout(){
+  const w=cv.clientWidth,dpr=window.devicePixelRatio||1;
+  cv.width=w*dpr;cv.height=w*dpr;cell=cv.width/N;
+}
+function draw(){
+  layout();const W=cv.width;ctx.fillStyle='#000';ctx.fillRect(0,0,W,W);
+  // glow under completed
+  paths.forEach((p,i)=>{if(done[i]){ctx.fillStyle=COLORS[i]+'33';p.forEach(([r,c])=>ctx.fillRect(c*cell,r*cell,cell,cell))}});
+  ctx.strokeStyle='#444';ctx.lineWidth=Math.max(1,cell*.02);
+  for(let i=0;i<=N;i++){ctx.beginPath();ctx.moveTo(i*cell,0);ctx.lineTo(i*cell,W);ctx.stroke();ctx.beginPath();ctx.moveTo(0,i*cell);ctx.lineTo(W,i*cell);ctx.stroke()}
+  paths.forEach((p,i)=>{
+    if(!p.length)return;
+    ctx.strokeStyle=COLORS[i];ctx.lineWidth=cell*.34;ctx.lineCap='round';ctx.lineJoin='round';
+    ctx.beginPath();p.forEach(([r,c],k)=>{const x=(c+.5)*cell,y=(r+.5)*cell;k?ctx.lineTo(x,y):ctx.moveTo(x,y)});
+    if(p.length===1){const[r,c]=p[0];ctx.lineTo((c+.5)*cell+.01,(r+.5)*cell)}
+    ctx.stroke();
+  });
+  def.p.forEach((pr,i)=>pr.forEach(([r,c])=>{ctx.fillStyle=COLORS[i];ctx.beginPath();ctx.arc((c+.5)*cell,(r+.5)*cell,cell*.3,0,7);ctx.fill()}));
+  if(drawing){const p=paths[drawing.i],[r,c]=p[p.length-1];ctx.fillStyle=COLORS[drawing.i]+'55';ctx.beginPath();ctx.arc((c+.5)*cell,(r+.5)*cell,cell*.42,0,7);ctx.fill()}
+}
+function posToCell(e){
+  const rect=cv.getBoundingClientRect();
+  const x=(e.clientX-rect.left-2)/(rect.width-4)*N,y=(e.clientY-rect.top-2)/(rect.height-4)*N;
+  return [Math.floor(y),Math.floor(x)];
+}
+const inb=(r,c)=>r>=0&&c>=0&&r<N&&c<N;
+function truncate(i,idx){ // keep path[0..idx-1]
+  paths[i]=paths[i].slice(0,idx);done[i]=false;
+}
+function pointerDown(e){
+  if(solved)return;
+  const [r,c]=posToCell(e);if(!inb(r,c))return;
+  const before=snapshot();
+  const d=dotAt(r,c),g=owner();let i=-1;
+  if(d){
+    i=d[0];
+    // clicking a dot clears its pipe; start from this dot
+    paths[i]=[[r,c]];done[i]=false;
+  }else if(g[r][c]>=0){
+    i=g[r][c];const idx=paths[i].findIndex(([a,b])=>a===r&&b===c);
+    // only continue from active end if incomplete, or from any point (truncate) 
+    truncate(i,idx+1);
+  }else return;
+  drawing={i,before,changed:true,startLen:0};
+  cv.setPointerCapture&&e.pointerId!=null&&cv.setPointerCapture(e.pointerId);
+  draw();updateHud();
+}
+function pointerMove(e){
+  if(!drawing)return;
+  e.preventDefault();
+  const rect=cv.getBoundingClientRect();
+  // interpolate to handle fast drags
+  const [tr,tc]=posToCell(e);
+  let guard=0;
+  while(guard++<20){
+    const p=paths[drawing.i],[r,c]=p[p.length-1];
+    if(r===tr&&c===tc)break;
+    if(!inb(tr,tc))break;
+    const dr=tr-r,dc=tc-c;
+    let nr=r,nc=c;
+    if(Math.abs(dr)>=Math.abs(dc))nr+=Math.sign(dr);else nc+=Math.sign(dc);
+    if(!step(nr,nc))break;
+  }
+  draw();updateHud();
+}
+function step(r,c){
+  const i=drawing.i,p=paths[i];
+  if(done[i]){ // complete: only allow retract
+    const k=p.length>=2&&p[p.length-2][0]===r&&p[p.length-2][1]===c;
+    if(!k)return false;
+  }
+  // retract
+  if(p.length>=2&&p[p.length-2][0]===r&&p[p.length-2][1]===c){p.pop();done[i]=false;sClick();return true}
+  const [lr,lc]=p[p.length-1];
+  if(Math.abs(lr-r)+Math.abs(lc-c)!==1)return false;
+  if(p.some(([a,b])=>a===r&&b===c))return false;
+  const d=dotAt(r,c);
+  if(d&&d[0]!==i)return false; // can't pass through other dots
+  if(d&&d[0]===i){ // reach partner
+    p.push([r,c]);done[i]=true;sPop();drawing.finished=true;checkWin(true);return true;
+  }
+  // sever other pipe
+  const g=owner();
+  if(g[r][c]>=0&&g[r][c]!==i){const j=g[r][c];const idx=paths[j].findIndex(([a,b])=>a===r&&b===c);truncate(j,idx)}
+  p.push([r,c]);sClick();return true;
+}
+function pointerUp(){
+  if(!drawing)return;
+  const after=snapshot();
+  if(after!==drawing.before){
+    // a click on a dot with nothing drawn that was already empty is not a move
+    const nontrivial=!(paths[drawing.i].length<=1&&JSON.parse(drawing.before).paths[drawing.i].length<=1&&JSON.parse(drawing.before).paths.every((q,k)=>JSON.stringify(q)===JSON.stringify(paths[k])||k===drawing.i));
+    if(nontrivial){history.push(drawing.before);moves++}
+    else{/* revert silent */}
+  }
+  drawing=null;draw();updateHud();checkWin(false);
+}
+function checkWin(){
+  if(solved)return;
+  if(!done.every(x=>x))return;
+  const g=owner();if(!g.every(r=>r.every(v=>v>=0)))return;
+  // finalize after pointer up so moves counted
+  if(drawing){setTimeout(checkWin,50);return}
+  solved=true;
+  const b=+localStorage.getItem(bestKey())||0;
+  if(!b||moves<b)localStorage.setItem(bestKey(),moves);
+  updateHud();
+  setTimeout(()=>{
+    sWin();
+    const perfect=moves<=minMoves;
+    $('mPerfect').textContent=perfect?'★ Perfect! ★':'';
+    $('mMoves').textContent='Moves: '+moves+' (minimum '+minMoves+')';
+    $('mBest').textContent='Best: '+localStorage.getItem(bestKey());
+    $('mNext').textContent=hasNext()?'Next Level':'Back to Level 1';
+    $('modal').classList.add('show');
+  },350);
+}
+cv.addEventListener('pointerdown',e=>{e.preventDefault();pointerDown(e)});
+cv.addEventListener('pointermove',pointerMove);
+addEventListener('pointerup',pointerUp);
+cv.addEventListener('pointercancel',pointerUp);
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+// ---- controls
+function undo(){if(!history.length||solved)return;restore(history.pop());moves=Math.max(0,moves-1);draw();updateHud()}
+function hint(){
+  if(hintsLeft<=0||solved)return;
+  const sol=def.s,g=owner();
+  // pick unsolved color not already hinted (prefer not done)
+  let pick=-1;
+  for(let i=0;i<sol.length;i++)if(!done[i]){pick=i;break}
+  if(pick<0)return;
+  history.push(snapshot());moves++;
+  // overwrite: sever others crossing solution path
+  sol[pick].forEach(([r,c])=>{const gg=owner();const j=gg[r][c];if(j>=0&&j!==pick){const idx=paths[j].findIndex(([a,b])=>a===r&&b===c);truncate(j,idx)}});
+  paths[pick]=sol[pick].map(x=>x.slice());done[pick]=true;
+  hinted.add(pick);hintsLeft--;sPop();
+  draw();updateHud();checkWin();
+}
+function hasNext(){return lvl<LEVELS[size].length-1}
+function nextLevel(){if(hasNext())lvl++;else lvl=0;load();hintsLeft=3;updateHud()}
+$('bUndo').onclick=undo;$('bHint').onclick=hint;
+$('bRestart').onclick=()=>{load();updateHud()};
+$('bNext').onclick=nextLevel;$('mNext').onclick=nextLevel;
+$('mRetry').onclick=()=>{load();updateHud()};
+$('prev').onclick=()=>{lvl=(lvl+LEVELS[size].length-1)%LEVELS[size].length;load()};
+$('next').onclick=()=>{lvl=(lvl+1)%LEVELS[size].length;load()};
+$('lvSel').onchange=e=>{lvl=+e.target.value;load()};
+$('bMute').onclick=()=>{muted=!muted;$('bMute').style.opacity=muted?.5:1;$('muteSvg').innerHTML=muted?'<path d="M11 5L6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6"/>':'<path d="M11 5L6 9H2v6h4l5 4zM15 9a4 4 0 010 6M18 6a8 8 0 010 12"/>'};
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='z')undo()});
+addEventListener('resize',draw);
+// level/ size selectors
+[5,6,7,8].forEach(s=>{const b=document.createElement('button');b.textContent=s+'×'+s;b.dataset.s=s;b.onclick=()=>{size=s;lvl=0;buildSel();load()};$('sizes').appendChild(b)});
+function buildSel(){hintsLeft=3;$('lvSel').innerHTML=LEVELS[size].map((_,i)=>`<option value="${i}">Level ${i+1}</option>`).join('')}
+// hint counter resets per size/level selection
+const _load=load;load=function(){const keep=hintsLeft;_load();hintsLeft=keep;updateHud()};
+buildSel();load();
+</script></body></html>
