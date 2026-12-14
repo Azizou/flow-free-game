@@ -1,4 +1,4 @@
-const CACHE_NAME = 'flow3d-pwa-v3';
+const CACHE_NAME = 'flow3d-pwa-v4';
 const APP_SHELL = [
   './',
   './index.html',

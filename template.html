@@ -374,6 +374,26 @@ body.light .lb-stars i{color:rgba(15,23,42,0.18)}
 .saved-meta span{font-size:11px;color:var(--muted)}
 body.light .saved-item{background:rgba(15,23,42,0.04)}
 
+.dyn-box{
+  background:rgba(255,255,255,0.04);border:1px solid var(--border);
+  border-radius:14px;padding:10px 12px;margin-bottom:10px;
+}
+.dyn-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.dyn-title{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.1px;color:var(--gold)}
+.dyn-controls{display:flex;align-items:center;gap:6px}
+.dyn-pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.dyn-pill{
+  padding:5px 10px;border-radius:9px;border:1px solid var(--border-hi);
+  background:rgba(56,189,248,0.12);color:var(--hi);
+  font:600 12px 'Space Grotesk',sans-serif;cursor:pointer;
+  transition:all .15s ease;
+}
+.dyn-pill:hover{background:rgba(56,189,248,0.26);transform:translateY(-1px)}
+.dyn-pill.cur{background:linear-gradient(135deg,#38bdf8,#6366f1);border-color:transparent;color:#fff}
+body.light .dyn-box{background:rgba(15,23,42,0.04)}
+body.light .dyn-pill{background:rgba(37,99,235,0.10);color:#0f172a}
+body.light .dyn-pill.cur{color:#fff}
+
 /* QR Code & Settings Modal */
 .qr-box{
   display:none;align-items:center;gap:14px;
@@ -647,6 +667,22 @@ body.light .toggle{background:rgba(15,23,42,0.22)}
       <div class="mp-row" style="margin-top:0;margin-bottom:10px">
         <input id="mpNameLive" class="mp-input" style="height:34px;font-size:13px" maxlength="18" placeholder="Display name">
         <button id="mpRenameBtn" class="mp-btn" style="height:34px;font-size:12px;padding:0 12px">Update Name</button>
+      </div>
+
+      <div id="mpDynBox" class="dyn-box">
+        <div class="dyn-head">
+          <span class="dyn-title">⚡ Dynamic P2P Levels</span>
+          <div id="mpDynHost" class="dyn-controls">
+            <select id="mpDynSize" class="mp-lv-pick" style="margin-left:0" title="Dynamic grid size">
+              <option value="5">5×5</option>
+              <option value="6">6×6</option>
+              <option value="7">7×7</option>
+              <option value="8">8×8</option>
+            </select>
+            <button id="mpDynGen" class="mp-btn pri" style="height:30px;padding:0 11px;font-size:12px">⚡ Generate</button>
+          </div>
+        </div>
+        <div id="mpDynList" class="dyn-pills"></div>
       </div>
 
       <div class="mp-tabs">
@@ -2064,8 +2100,69 @@ function restore(s){const o=JSON.parse(s);paths=o.paths;done=o.done}
 function getProg(){try{return JSON.parse(localStorage.getItem('flow-progress'))||{}}catch(e){return{}}}
 function calcStars(m,usedHint){if(m<=minMoves&&!usedHint)return 3;if(m<=Math.ceil(minMoves*1.5))return 2;return 1}
 const starStr=n=>'★'.repeat(n)+'<i>'+'★'.repeat(3-n)+'</i>';
-function bestKey(){return 'flow-best-'+size+'-'+lvl}
-function hasNext(){return lvl<LEVELS[size].length-1}
+let activeDyn=null;
+function curLevelKey(){return activeDyn?activeDyn.id:(size+'-'+lvl);}
+function bestKey(){return activeDyn?('flow-best-'+activeDyn.id):('flow-best-'+size+'-'+lvl);}
+function hasNext(){return activeDyn?false:(lvl<LEVELS[size].length-1);}
+
+// Fast guaranteed-solvable 100%-coverage level generator (Hamiltonian backbite)
+function generateDynamicLevel(n){
+  const k=n, tot=n*n;
+  for(let attempt=0;attempt<160;attempt++){
+    const path=[];
+    for(let r=0;r<n;r++)for(let c=0;c<n;c++)path.push([r,r%2===0?c:n-1-c]);
+    for(let step=0;step<1800;step++){
+      if(Math.random()<0.5)path.reverse();
+      const [r,c]=path[tot-1];
+      const cands=[];
+      if(r>0)cands.push([r-1,c]);
+      if(r<n-1)cands.push([r+1,c]);
+      if(c>0)cands.push([r,c-1]);
+      if(c<n-1)cands.push([r,c+1]);
+      const pick=cands[Math.floor(Math.random()*cands.length)];
+      const prev=path[tot-2];
+      if(pick[0]===prev[0]&&pick[1]===prev[1])continue;
+      const idx=path.findIndex(x=>x[0]===pick[0]&&x[1]===pick[1]);
+      if(idx<0)continue;
+      // reverse suffix after idx
+      let lo=idx+1,hi=tot-1;
+      while(lo<hi){const tmp=path[lo];path[lo]=path[hi];path[hi]=tmp;lo++;hi--;}
+    }
+    // Cut into k segments each >= 3 cells with non-adjacent endpoints
+    const pool=[];
+    for(let i=3;i<=tot-3;i++)pool.push(i);
+    for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=pool[i];pool[i]=pool[j];pool[j]=t;}
+    const cuts=[0,...pool.slice(0,k-1).sort((a,b)=>a-b),tot];
+    let ok=true;
+    for(let i=0;i<k;i++){
+      if(cuts[i+1]-cuts[i]<3){ok=false;break;}
+      const a=path[cuts[i]], b=path[cuts[i+1]-1];
+      if(Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])<=1){ok=false;break;}
+    }
+    if(!ok)continue;
+    const s=[], p=[];
+    for(let i=0;i<k;i++){
+      const seg=path.slice(cuts[i],cuts[i+1]);
+      s.push(seg);
+      p.push([seg[0],seg[seg.length-1]]);
+    }
+    return {p,s};
+  }
+  // Safe fallback: pick a random prebuilt level if rare rejection occurs
+  const fb=LEVELS[n][Math.floor(Math.random()*LEVELS[n].length)];
+  return {p:fb.p,s:fb.s};
+}
+
+function playDynamicLevel(dynId){
+  const dl=mp.state&&mp.state.dynamicLevels&&mp.state.dynamicLevels[dynId];
+  if(!dl)return;
+  activeDyn=dl;
+  size=dl.size;
+  buildSel(false);
+  load();
+  $('mpModal').classList.remove('show');
+  showToast('Loaded ⚡ Dynamic '+dl.size+'×'+dl.size+' #'+dl.round+' — hit Play!');
+}
 
 function updateTopStars(){
   const P=getProg();let tot=0,max=0;
@@ -2087,14 +2184,19 @@ function updateHud(){
   $('hintN').textContent=hintsLeft;
   $('bHint').disabled=!started||hintsLeft<=0||solved;
   $('bUndo').disabled=!started||!history.length||solved;
-  $('lvSel').value=lvl;
-  $('lastTag').classList.toggle('show',!hasNext());
+  $('lvSel').value=activeDyn?activeDyn.id:String(lvl);
+  $('lastTag').classList.toggle('show',!activeDyn&&!hasNext());
   document.querySelectorAll('#sizes button').forEach(b=>b.classList.toggle('on',+b.dataset.s===size));
   updateTopStars();
 }
 
 function load(){
-  def=LEVELS[size][lvl];N=size;
+  if(activeDyn){
+    size=activeDyn.size;N=activeDyn.size;
+    def={p:activeDyn.p,s:activeDyn.s};
+  }else{
+    def=LEVELS[size][lvl];N=size;
+  }
   paths=def.p.map(()=>[]);
   done=def.p.map(()=>false);
   moves=0;history=[];solved=false;hinted=new Set();drawing=null;
@@ -2104,15 +2206,17 @@ function load(){
   buildBoard3D();
   nodeGroup.visible=false;
   rebuildPipes3D();
-  // Show pre-start Play gate with previous best if any
-  const prevRec=getProg()[size+'-'+lvl];
-  $('startLv').textContent=size+'×'+size+' · LEVEL '+(lvl+1);
+  const lk=curLevelKey();
+  const prevRec=getProg()[lk];
+  $('startLv').textContent=activeDyn
+    ? ('⚡ DYNAMIC '+size+'×'+size+' · #'+activeDyn.round)
+    : (size+'×'+size+' · LEVEL '+(lvl+1));
   $('startBest').textContent=prevRec
     ? ('Best: '+prevRec.best+'m'+(prevRec.bestTime?' · '+fmtTime(prevRec.bestTime):'')+' · '+'★'.repeat(prevRec.stars))
-    : '';
+    : (activeDyn?'Fresh P2P challenge — no memorized paths!':'');
   $('startGate').classList.add('show');
   updateHud();
-  if(typeof mpReportLevel==='function')mpReportLevel(size+'-'+lvl);
+  if(typeof mpReportLevel==='function')mpReportLevel(lk);
 }
 
 function startLevel(){
@@ -2227,7 +2331,7 @@ function checkWin(){
   const finalTimeMs=Math.max(100,Math.round(startTime?(performance.now()-startTime):elapsedMs));
   elapsedMs=finalTimeMs;
   const stars=calcStars(moves,hinted.size>0);
-  const P=getProg(),pk=size+'-'+lvl;
+  const P=getProg(),pk=curLevelKey();
   const prevBestTime=(P[pk]&&P[pk].bestTime)||0;
   const newBestTime=prevBestTime?Math.min(prevBestTime,finalTimeMs):finalTimeMs;
   P[pk]={
@@ -2251,8 +2355,10 @@ function checkWin(){
     $('mTime').textContent=fmtTime(finalTimeMs);
     $('mBest').textContent=localStorage.getItem(bestKey());
     $('mBestTime').textContent=fmtTime(newBestTime);
-    $('mLast').textContent=hasNext()?'':'🏆 You completed the final '+size+'×'+size+' level!';
-    $('mNext').textContent=hasNext()?'Next Level':'Back to Level 1';
+    $('mLast').textContent=activeDyn
+      ? ('⚡ Completed Dynamic '+size+'×'+size+' #'+activeDyn.round+'!')
+      : (hasNext()?'':'🏆 You completed the final '+size+'×'+size+' level!');
+    $('mNext').textContent=activeDyn?'View Scoreboard':(hasNext()?'Next Level':'Back to Level 1');
     $('modal').classList.add('show');
   },420);
 }
@@ -2295,6 +2401,11 @@ function hint(){
 }
 
 function nextLevel(){
+  if(activeDyn){
+    $('modal').classList.remove('show');
+    mp.viewLevel=activeDyn.id;mp.tab='level';renderMpUI();$('mpModal').classList.add('show');
+    return;
+  }
   if(hasNext())lvl++;else lvl=0;
   hintsLeft=3;load();
 }
@@ -2303,12 +2414,19 @@ $('bStart').onclick=startLevel;
 $('bUndo').onclick=undo;
 $('bHint').onclick=hint;
 $('bRestart').onclick=()=>load();
-$('bNext').onclick=nextLevel;
+$('bNext').onclick=()=>{activeDyn=null;if(hasNext())lvl++;else lvl=0;hintsLeft=3;buildSel(false);load()};
 $('mNext').onclick=nextLevel;
 $('mRetry').onclick=()=>load();
-$('prev').onclick=()=>{lvl=(lvl+LEVELS[size].length-1)%LEVELS[size].length;load()};
-$('next').onclick=()=>{lvl=(lvl+1)%LEVELS[size].length;load()};
-$('lvSel').onchange=e=>{lvl=+e.target.value;load()};
+$('prev').onclick=()=>{activeDyn=null;lvl=(lvl+LEVELS[size].length-1)%LEVELS[size].length;buildSel(false);load()};
+$('next').onclick=()=>{activeDyn=null;lvl=(lvl+1)%LEVELS[size].length;buildSel(false);load()};
+$('lvSel').onchange=e=>{
+  const v=e.target.value;
+  if(v.startsWith('dyn-')){
+    const dl=mp.state&&mp.state.dynamicLevels&&mp.state.dynamicLevels[v];
+    if(dl){activeDyn=dl;load();return;}
+  }
+  activeDyn=null;lvl=+v;load();
+};
 function syncAudioUI(){
   $('bMute').style.opacity=muted?.45:1;
   $('muteSvg').innerHTML=muted
@@ -2411,24 +2529,36 @@ syncSettingsUI();
 [5,6,7,8].forEach(s=>{
   const b=document.createElement('button');
   b.textContent=s+'×'+s;b.dataset.s=s;
-  b.onclick=()=>{size=s;lvl=0;buildSel(false);load()};
+  b.onclick=()=>{activeDyn=null;size=s;lvl=0;buildSel(false);load()};
   $('sizes').appendChild(b);
 });
 
 function buildSel(keepHints){
   if(!keepHints)hintsLeft=3;
   const P=getProg();
-  $('lvSel').innerHTML=LEVELS[size].map((_,i)=>{
+  let html=LEVELS[size].map((_,i)=>{
     const st=(P[size+'-'+i]||{}).stars;
     return `<option value="${i}">Level ${i+1}${st?' '+'★'.repeat(st):''}</option>`;
   }).join('');
-  $('lvSel').value=lvl;
+  const dyns=Object.values((typeof mp!=='undefined'&&mp.state&&mp.state.dynamicLevels)||{}).filter(d=>d.size===size).sort((a,b)=>a.round-b.round);
+  if(dyns.length){
+    html+='<optgroup label="⚡ P2P Dynamic">'+dyns.map(d=>{
+      const st=(P[d.id]||{}).stars;
+      return `<option value="${d.id}">⚡ Dynamic #${d.round}${st?' '+'★'.repeat(st):''}</option>`;
+    }).join('')+'</optgroup>';
+  }
+  $('lvSel').innerHTML=html;
+  $('lvSel').value=activeDyn?activeDyn.id:String(lvl);
 }
 
 // ---- P2P Multiplayer Leaderboard (Host-Authoritative WebRTC via PeerJS, Max 10 Players)
 const MAX_PLAYERS=10;
 const escHtml=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const lvLabel=k=>{const [s,l]=String(k).split('-');return s+'×'+s+' Lv '+(+l+1)};
+const lvLabel=k=>{
+  const str=String(k||'');
+  if(str.startsWith('dyn-')){const [,s,r]=str.split('-');return '⚡ '+s+'×'+s+' #'+r;}
+  const [s,l]=str.split('-');return s+'×'+s+' Lv '+(+l+1);
+};
 let mpToastTimer=null;
 function showToast(msg){
   const el=$('mpToast');
@@ -2587,11 +2717,21 @@ function updateMpButton(){
 }
 function populateMpLevelPicker(){
   let html='';
+  const dyns=Object.values((mp.state&&mp.state.dynamicLevels)||{}).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  if(dyns.length){
+    html+='<optgroup label="⚡ Dynamic P2P">';
+    dyns.forEach(d=>{
+      html+=`<option value="${d.id}">⚡ ${d.size}×${d.size} · Dynamic #${d.round}</option>`;
+    });
+    html+='</optgroup>';
+  }
   [5,6,7,8].forEach(s=>{
+    html+=`<optgroup label="${s}×${s} Standard">`;
     LEVELS[s].forEach((_,i)=>{
       const k=s+'-'+i;
       html+=`<option value="${k}">${s}×${s} · Level ${i+1}</option>`;
     });
+    html+='</optgroup>';
   });
   $('mpLvPick').innerHTML=html;
   $('mpLvPick').value=mp.viewLevel;
@@ -2602,17 +2742,32 @@ function renderMpUI(){
   const inRoom=!!(mp.role && mp.state);
   $('mpLobby').style.display=inRoom?'none':'block';
   $('mpRoom').style.display=inRoom?'flex':'none';
-  if(!inRoom){renderSavedRooms();return;}
+  if(!inRoom){renderSavedRooms();buildSel(true);return;}
 
   $('mpRoleTag').textContent=mp.role==='host'?'HOST':'GUEST';
   $('mpRoleTag').classList.toggle('host',mp.role==='host');
   $('mpTakeoverBtn').style.display=mp.role==='guest'?'inline-block':'none';
+  $('mpDynHost').style.display=mp.role==='host'?'flex':'none';
   $('mpCodeTxt').textContent=mp.roomId.toUpperCase();
   $('mpCountTag').textContent=onlineCount()+'/'+MAX_PLAYERS+' Players';
   $('tabLevel').classList.toggle('on',mp.tab==='level');
   $('tabOverall').classList.toggle('on',mp.tab==='overall');
   $('mpLvPick').style.display=mp.tab==='level'?'inline-block':'none';
-  $('mpLvPick').value=mp.viewLevel;
+  populateMpLevelPicker();
+  buildSel(true);
+
+  // Render generated dynamic P2P challenge pills
+  const dyns=Object.values(mp.state.dynamicLevels||{}).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  const dynList=$('mpDynList');
+  if(!dyns.length){
+    dynList.innerHTML='<span class="mp-note" style="margin:0">'+(mp.role==='host'?'Pick a grid size and click ⚡ Generate to launch a fresh unseen puzzle.':'Waiting for Host to generate a fresh dynamic puzzle.')+'</span>';
+  }else{
+    dynList.innerHTML=dyns.map(d=>{
+      const isCur=activeDyn && activeDyn.id===d.id;
+      return `<button class="dyn-pill ${isCur?'cur':''}" data-dyn="${escHtml(d.id)}" title="Play Dynamic ${d.size}×${d.size} #${d.round}">▶ ⚡ ${d.size}×${d.size} #${d.round}</button>`;
+    }).join('');
+    dynList.querySelectorAll('[data-dyn]').forEach(b=>b.onclick=()=>playDynamicLevel(b.dataset.dyn));
+  }
 
   const players=Object.values(mp.state.players);
   let rows='';
@@ -2827,11 +2982,12 @@ function startHostEngine(rid, baseState, isTakeover){
   const myId=mp.myId||getClientId();
   mp.role='host';mp.roomId=rid;mp.myId=myId;mp.transport='host';mp.viewLevel=size+'-'+lvl;
 
-  const st=baseState ? JSON.parse(JSON.stringify(baseState)) : {roomId:rid,hostId:myId,epoch:0,maxPlayers:MAX_PLAYERS,players:{}};
+  const st=baseState ? JSON.parse(JSON.stringify(baseState)) : {roomId:rid,hostId:myId,epoch:0,maxPlayers:MAX_PLAYERS,players:{},dynamicLevels:{}};
   st.roomId=rid;
   st.hostId=myId;
   st.epoch=(st.epoch||0)+1;
   st.maxPlayers=MAX_PLAYERS;
+  if(!st.dynamicLevels)st.dynamicLevels={};
   Object.values(st.players).forEach(p=>{
     if(p.isHost && p.id!==myId)p.online=false;
     p.isHost=(p.id===myId);
@@ -3207,11 +3363,30 @@ $('mpCreate').onclick=mpCreateRoom;
 $('mpJoin').onclick=()=>mpJoinRoom($('mpJoinInput').value,true);
 $('mpJoinInput').onkeydown=e=>{if(e.key==='Enter')mpJoinRoom($('mpJoinInput').value,true)};
 $('mpLeave').onclick=()=>{mpLeave(false);showToast('Left multiplayer room');};
+function mpGenerateDynamicLevel(){
+  if(mp.role!=='host'||!mp.state)return;
+  const n=+$('mpDynSize').value||5;
+  if(!mp.state.dynamicLevels)mp.state.dynamicLevels={};
+  const existingForSize=Object.values(mp.state.dynamicLevels).filter(d=>d.size===n);
+  const round=existingForSize.length+1;
+  const id='dyn-'+n+'-'+round;
+  const gen=generateDynamicLevel(n);
+  mp.state.dynamicLevels[id]={id,size:n,round,p:gen.p,s:gen.s,createdAt:Date.now()};
+  mp.viewLevel=id;
+  mp.tab='level';
+  const ev='⚡ '+getPlayerName()+' generated Dynamic '+n+'×'+n+' #'+round+'!';
+  hostBroadcast({type:'state',state:mp.state});
+  hostBroadcast({type:'event',text:ev});
+  showToast(ev);
+  renderMpUI();
+}
+
 $('mpTakeoverBtn').onclick=()=>{
   if(mp.role==='guest'&&mp.state&&mp.roomId){
     startHostEngine(mp.roomId,mp.state,true);
   }
 };
+$('mpDynGen').onclick=mpGenerateDynamicLevel;
 $('mpRenameBtn').onclick=mpRename;
 $('tabLevel').onclick=()=>{mp.tab='level';renderMpUI()};
 $('tabOverall').onclick=()=>{mp.tab='overall';renderMpUI()};
