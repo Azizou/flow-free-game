@@ -2,9 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>FLOW 3D</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23060811'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%2338bdf8'/%3E%3C/svg%3E">
+<meta name="description" content="3D marble Flow Free puzzle game with Solar System &amp; Cyber City worlds and P2P multiplayer scoreboards.">
+<meta name="theme-color" id="metaTheme" content="#03050d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FLOW 3D">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/x-icon" href="./favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="./favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -627,6 +637,11 @@ body.light .toggle{background:rgba(15,23,42,0.22)}
           <div>Sound Effects<small>Web Audio chimes, pops, and pipe-drawing clicks</small></div>
           <button id="togSound" class="toggle on" aria-label="Toggle Sound Effects"></button>
         </div>
+      </div>
+      <div class="set-sec" id="installSec">
+        <h3>Install App</h3>
+        <button id="btnInstallApp" class="mp-btn pri" style="width:100%;display:none">Install FLOW 3D App</button>
+        <div id="installHint" class="mp-note" style="margin-top:4px"></div>
       </div>
       <div class="set-sec" style="margin-bottom:4px">
         <h3>Data</h3>
@@ -1793,8 +1808,10 @@ function applyTheme(name){
   const T=THEMES[name];
   COLORS=T.c;
   document.body.classList.toggle('light',!!T.light);
-  document.documentElement.style.setProperty('--bg','#'+T.bg.toString(16).padStart(6,'0'));
+  const bgHex='#'+T.bg.toString(16).padStart(6,'0');
+  document.documentElement.style.setProperty('--bg',bgHex);
   document.documentElement.style.setProperty('--accent',T.accent);
+  const mt=$('metaTheme');if(mt)mt.setAttribute('content',bgHex);
 
   scene.background=new THREE.Color(T.bg);
   scene.fog=new THREE.FogExp2(T.fog,T.fogDensity||0.024);
@@ -2872,6 +2889,59 @@ if(urlRoom){
   $('mpJoinInput').value=urlRoom.toUpperCase();
   $('mpModal').classList.add('show');
   mpJoinRoom(urlRoom);
+}
+
+// ---- PWA Service Worker & Install Prompt (Android + iOS + Desktop)
+let deferredInstallPrompt=null;
+const isStandalone=window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone===true;
+const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent);
+
+function updateInstallUI(){
+  const btn=$('btnInstallApp'), hint=$('installHint'), sec=$('installSec');
+  if(!btn||!hint||!sec)return;
+  if(isStandalone){
+    btn.style.display='none';
+    hint.textContent='✓ Installed — running as a standalone app.';
+    return;
+  }
+  if(deferredInstallPrompt){
+    btn.style.display='block';
+    hint.textContent='Install FLOW 3D to your home screen for full-screen play and offline access.';
+  }else if(isIOS){
+    btn.style.display='none';
+    hint.textContent='On iOS Safari: tap the Share button (↑) and choose "Add to Home Screen".';
+  }else{
+    btn.style.display='none';
+    hint.textContent='Open in Chrome/Edge on Android or Desktop to install from the browser menu.';
+  }
+}
+
+window.addEventListener('beforeinstallprompt',e=>{
+  e.preventDefault();
+  deferredInstallPrompt=e;
+  updateInstallUI();
+});
+window.addEventListener('appinstalled',()=>{
+  deferredInstallPrompt=null;
+  showToast('FLOW 3D installed!');
+  updateInstallUI();
+});
+if($('btnInstallApp')){
+  $('btnInstallApp').onclick=async()=>{
+    if(!deferredInstallPrompt)return;
+    deferredInstallPrompt.prompt();
+    const res=await deferredInstallPrompt.userChoice;
+    if(res&&res.outcome==='accepted')showToast('Installing FLOW 3D...');
+    deferredInstallPrompt=null;
+    updateInstallUI();
+  };
+}
+updateInstallUI();
+
+if('serviceWorker' in navigator && location.protocol!=='file:'){
+  window.addEventListener('load',()=>{
+    navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  });
 }
 </script>
 </body>
