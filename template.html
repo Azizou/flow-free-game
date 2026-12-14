@@ -2354,20 +2354,40 @@ function randomRoomId(){
   for(let i=0;i<6;i++)s+=chars[Math.floor(Math.random()*chars.length)];
   return s.toLowerCase();
 }
+const PEER_OPTS={
+  debug:0,
+  pingInterval:10000,
+  config:{
+    iceCandidatePoolSize:8,
+    iceServers:[
+      {urls:'stun:stun.l.google.com:19302'},
+      {urls:'stun:stun1.l.google.com:19302'},
+      {urls:'stun:stun2.l.google.com:19302'},
+      {urls:'stun:stun3.l.google.com:19302'},
+      {urls:'stun:stun4.l.google.com:19302'},
+      {urls:'stun:stun.cloudflare.com:3478'},
+      {urls:'stun:global.stun.twilio.com:3478'}
+    ]
+  }
+};
+let mpJoinTimer=null;
+
 function parseRoomInput(raw){
-  const v=(raw||'').trim();
+  let v=(raw||'').trim();
   if(!v)return '';
   try{
     if(v.includes('://')||v.includes('?')){
       const u=new URL(v,location.href);
       const r=u.searchParams.get('room');
-      if(r)return r.trim().toLowerCase();
+      if(r)v=r.trim();
     }
   }catch(e){}
-  return v.toLowerCase();
+  v=v.toLowerCase().replace(/[^a-z0-9-]/g,'');
+  if(/^[a-z0-9]{6}$/.test(v))v='flow3d-'+v;
+  return v;
 }
 function setMpStatus(msg,isErr){
-  const el=mp.role?$('mpRoomStatus'):$('mpStatus');
+  const el=(mp.role && mp.state)?$('mpRoomStatus'):$('mpStatus');
   el.textContent=msg||'';
   el.classList.toggle('err',!!isErr);
 }
@@ -2480,11 +2500,14 @@ function hostMergeScore(pid, lk, best, stars, ts){
 }
 
 function mpLeave(silent){
+  clearTimeout(mpJoinTimer);mpJoinTimer=null;
   if(mp.hostConn){try{mp.hostConn.close();}catch(e){}}
   mp.conns.forEach(c=>{try{c.close();}catch(e){}});
   mp.conns.clear();
   if(mp.peer){try{mp.peer.destroy();}catch(e){}}
   mp.peer=null;mp.role=null;mp.roomId=null;mp.myId=null;mp.hostConn=null;mp.state=null;
+  if(typeof lastQrUrl!=='undefined')lastQrUrl='';
+  if($('mpQrBox'))$('mpQrBox').classList.remove('show');
   if(!silent){
     setMpStatus('');
     try{window.history.replaceState&&window.history.replaceState({},'',location.pathname);}catch(e){}
@@ -2498,7 +2521,7 @@ function mpCreateRoom(){
   const name=setPlayerName($('mpName').value);
   const rid=randomRoomId();
   setMpStatus('Creating P2P room...');
-  const peer=new Peer(rid,{debug:0});
+  const peer=new Peer(rid,PEER_OPTS);
   mp.peer=peer;
 
   peer.on('open',id=>{
@@ -2517,24 +2540,33 @@ function mpCreateRoom(){
     showToast('Room '+id.toUpperCase()+' created!');
   });
 
+  // Auto-reconnect signaling socket if it idles out so new guests can always join
+  peer.on('disconnected',()=>{
+    if(mp.peer===peer && !peer.destroyed){
+      try{peer.reconnect();}catch(e){}
+    }
+  });
+
   peer.on('connection',conn=>{
-    conn.on('open',()=>{
+    // Register connection immediately to avoid open/data race condition
+    const acceptConn=()=>{
+      if(!mp.state)return false;
       const existing=mp.state.players[conn.peer];
       if(!existing && onlineCount()>=MAX_PLAYERS){
         try{conn.send({type:'full',max:MAX_PLAYERS});}catch(e){}
-        setTimeout(()=>{try{conn.close();}catch(e){}},150);
-        return;
+        setTimeout(()=>{try{conn.close();}catch(e){}},200);
+        return false;
       }
       mp.conns.set(conn.peer,conn);
-    });
+      return true;
+    };
+    if(conn.open)acceptConn();
+    conn.on('open',acceptConn);
+
     conn.on('data',data=>{
       if(!data||!mp.state)return;
       if(data.type==='join'){
-        if(!mp.state.players[conn.peer] && onlineCount()>=MAX_PLAYERS){
-          try{conn.send({type:'full',max:MAX_PLAYERS});}catch(e){}
-          setTimeout(()=>{try{conn.close();}catch(e){}},150);
-          return;
-        }
+        if(!acceptConn())return;
         const pname=String(data.name||'Player').trim().slice(0,18)||'Player';
         const prevScores=(mp.state.players[conn.peer]&&mp.state.players[conn.peer].scores)||{};
         const merged=Object.assign({},prevScores,data.scores||{});
@@ -2543,7 +2575,9 @@ function mpCreateRoom(){
           currentLevel:data.currentLevel||'5-0',scores:merged
         };
         const ev=pname+' joined the room';
-        hostBroadcast({type:'state',state:mp.state});
+        const stateMsg={type:'state',state:mp.state};
+        try{conn.send(stateMsg);}catch(e){}
+        hostBroadcast(stateMsg);
         hostBroadcast({type:'event',text:ev});
         showToast(ev);
         renderMpUI();
@@ -2580,7 +2614,7 @@ function mpCreateRoom(){
   });
 
   peer.on('error',err=>{
-    setMpStatus('Connection error: '+(err.type||err.message),true);
+    setMpStatus('Host error: '+(err.type||err.message),true);
   });
 }
 
@@ -2590,37 +2624,72 @@ function mpJoinRoom(rawCode){
   if(!rid){setMpStatus('Enter a valid room code or invite link.',true);return;}
   mpLeave(true);
   const name=setPlayerName($('mpName').value);
-  setMpStatus('Connecting to '+rid.toUpperCase()+'...');
-  const peer=new Peer({debug:0});
+  setMpStatus('Connecting to signaling server...');
+  const peer=new Peer(PEER_OPTS);
   mp.peer=peer;
+
+  const failTimeout=()=>{
+    if(mp.peer===peer && (!mp.state || mp.role!=='guest')){
+      setMpStatus('Timed out connecting to '+rid.toUpperCase()+'. Ensure the host tab is open and both networks allow WebRTC P2P.',true);
+      try{peer.destroy();}catch(e){}
+      mp.peer=null;mp.hostConn=null;
+    }
+  };
+  mpJoinTimer=setTimeout(failTimeout,15000);
 
   peer.on('open',id=>{
     mp.myId=id;
-    const conn=peer.connect(rid,{reliable:true});
+    setMpStatus('Handshaking with host '+rid.toUpperCase()+'...');
+    const conn=peer.connect(rid,{reliable:true,serialization:'json'});
     mp.hostConn=conn;
 
-    conn.on('open',()=>{
+    // Watch underlying WebRTC ICE state for clear diagnostics
+    const watchIce=()=>{
+      const pc=conn.peerConnection;
+      if(!pc)return;
+      pc.oniceconnectionstatechange=()=>{
+        const st=pc.iceConnectionState;
+        if(st==='checking')setMpStatus('Negotiating P2P WebRTC connection...');
+        else if(st==='failed'){
+          clearTimeout(mpJoinTimer);
+          setMpStatus('WebRTC P2P blocked by strict firewall/NAT between devices. Try same Wi-Fi or non-corporate network.',true);
+        }
+      };
+    };
+    setTimeout(watchIce,100);
+
+    const onOpen=()=>{
       mp.role='guest';mp.roomId=rid;mp.viewLevel=size+'-'+lvl;
-      conn.send({type:'join',name,currentLevel:size+'-'+lvl,scores:getLocalScoresForRoom()});
-      setMpStatus('Connected to host!');
-      showToast('Joined room '+rid.toUpperCase());
-    });
+      setMpStatus('Connected! Syncing room scoreboard...');
+      const payload={type:'join',name,currentLevel:size+'-'+lvl,scores:getLocalScoresForRoom()};
+      try{conn.send(payload);}catch(e){}
+      setTimeout(()=>{if(mp.hostConn===conn && conn.open && !mp.state){try{conn.send(payload);}catch(e){}}},1200);
+    };
+    if(conn.open)onOpen();
+    else conn.on('open',onOpen);
+
     conn.on('data',data=>{
       if(!data)return;
       if(data.type==='full'){
+        clearTimeout(mpJoinTimer);
         setMpStatus('Room is full ('+data.max+'/'+data.max+' players).',true);
         showToast('Room is full ('+data.max+'/'+data.max+')');
         mpLeave(true);
         return;
       }
       if(data.type==='state'){
+        clearTimeout(mpJoinTimer);
+        const firstSync=!mp.state;
         mp.state=data.state;
+        setMpStatus('Connected to host!');
         renderMpUI();
+        if(firstSync)showToast('Joined room '+rid.toUpperCase());
       }else if(data.type==='event'){
         showToast(data.text);
       }
     });
     conn.on('close',()=>{
+      clearTimeout(mpJoinTimer);
       if(mp.role==='guest'){
         showToast('Host disconnected — room closed.');
         mpLeave(true);
@@ -2628,12 +2697,16 @@ function mpJoinRoom(rawCode){
       }
     });
     conn.on('error',err=>{
+      clearTimeout(mpJoinTimer);
       setMpStatus('Could not connect: '+(err.type||err.message),true);
     });
   });
 
   peer.on('error',err=>{
-    const msg=err.type==='peer-unavailable'?'Room not found or host is offline.':('P2P error: '+(err.type||err.message));
+    clearTimeout(mpJoinTimer);
+    const msg=err.type==='peer-unavailable'
+      ? 'Room '+rid.toUpperCase()+' not found or host is offline.'
+      : ('P2P error: '+(err.type||err.message));
     setMpStatus(msg,true);
   });
 }
