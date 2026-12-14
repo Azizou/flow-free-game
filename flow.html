@@ -361,6 +361,19 @@ body.light .mp-tab.on{background:#0f172a;color:#fff}
 body.light .lb-row,body.light .mp-room-bar{background:rgba(15,23,42,0.04)}
 body.light .lb-stars i{color:rgba(15,23,42,0.18)}
 
+.saved-rooms{margin-top:12px;display:none}
+.saved-rooms.show{display:block}
+.saved-list{display:flex;flex-direction:column;gap:6px;max-height:140px;overflow-y:auto;margin-top:6px}
+.saved-item{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:8px 10px;border-radius:11px;
+  background:rgba(255,255,255,0.04);border:1px solid var(--border);font-size:12px;
+}
+.saved-meta{min-width:0;flex:1}
+.saved-meta b{display:block;font:700 12px 'JetBrains Mono',monospace;color:var(--hi)}
+.saved-meta span{font-size:11px;color:var(--muted)}
+body.light .saved-item{background:rgba(15,23,42,0.04)}
+
 /* QR Code & Settings Modal */
 .qr-box{
   display:none;align-items:center;gap:14px;
@@ -599,7 +612,11 @@ body.light .toggle{background:rgba(15,23,42,0.22)}
         <button id="mpJoin" class="mp-btn">Join</button>
       </div>
       <div class="mp-status" id="mpStatus"></div>
-      <div class="mp-note">Peer-to-peer WebRTC (max 10 players). The room creator acts as the live leaderboard host — no central game server.</div>
+      <div id="mpSavedWrap" class="saved-rooms">
+        <span class="mp-label" style="margin-top:6px">Resume Saved Room</span>
+        <div id="mpSavedList" class="saved-list"></div>
+      </div>
+      <div class="mp-note">Peer-to-peer (max 10 players). Leaderboard persists locally — if the host leaves or drops, another player automatically takes over.</div>
     </div>
 
     <!-- Active Room View -->
@@ -611,6 +628,7 @@ body.light .toggle{background:rgba(15,23,42,0.22)}
           <span class="mp-tag" id="mpCountTag">1/10</span>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button id="mpTakeoverBtn" class="mp-btn" style="height:32px;padding:0 10px;font-size:12px;display:none" title="Take over hosting this room">Take Over</button>
           <button id="mpQrBtn" class="mp-btn" style="height:32px;padding:0 10px;font-size:12px" title="Toggle Invite QR Code">QR Code</button>
           <button id="mpCopy" class="mp-btn pri" style="height:32px;padding:0 11px;font-size:12px">Copy Invite Link</button>
           <button id="mpLeave" class="mp-btn danger" style="height:32px;padding:0 10px;font-size:12px">Leave</button>
@@ -2421,21 +2439,34 @@ function showToast(msg){
 
 const mp={
   peer:null,
-  mqtt:null,       // automatic NAT-traversal WSS relay client
+  mqtt:null,       // WSS relay client (also used for host failover coordination)
   transport:null,  // 'webrtc' | 'relay'
   role:null,       // 'host' | 'guest' | null
   roomId:null,
   myId:null,
-  conns:new Map(), // host: peerId -> DataConnection
+  conns:new Map(), // host: playerId -> DataConnection
   hostConn:null,   // guest: DataConnection to host
-  state:null,      // { roomId, hostId, maxPlayers, players: { [id]: { id, name, isHost, online, currentLevel, scores } } }
+  state:null,      // { roomId, hostId, epoch, maxPlayers, players: { [id]: { id, name, isHost, online, joinedAt, currentLevel, scores } } }
   tab:'level',     // 'level' | 'overall'
-  viewLevel:'5-0'
+  viewLevel:'5-0',
+  lastHostSeen:0
 };
 const RELAY_BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
 let mpFallbackTimer=null;
 let mpJoinTimer=null;
+let mpHbInterval=null;
+let mpWatchInterval=null;
+let mpElectTimer=null;
+let mpPeerRetryTimer=null;
 
+function getClientId(){
+  let id=localStorage.getItem('flow-client-id');
+  if(!id){
+    id='p-'+Math.random().toString(36).slice(2,10);
+    localStorage.setItem('flow-client-id',id);
+  }
+  return id;
+}
 function getPlayerName(){
   let n=(localStorage.getItem('flow-player-name')||'').trim();
   if(!n){
@@ -2456,6 +2487,52 @@ function getLocalScoresForRoom(){
     if(P[k]&&P[k].stars)out[k]={best:P[k].best,stars:P[k].stars,timeMs:P[k].bestTime||0,ts:Date.now()};
   });
   return out;
+}
+function getSavedRooms(){
+  try{return JSON.parse(localStorage.getItem('flow-mp-rooms'))||{};}catch(e){return {};}
+}
+function saveRoomSnapshot(state){
+  if(!state||!state.roomId)return;
+  const rooms=getSavedRooms();
+  rooms[state.roomId]={
+    roomId:state.roomId,
+    state:JSON.parse(JSON.stringify(state)),
+    updatedAt:Date.now()
+  };
+  // Keep 6 most recent rooms
+  const keys=Object.keys(rooms).sort((a,b)=>(rooms[b].updatedAt||0)-(rooms[a].updatedAt||0));
+  keys.slice(6).forEach(k=>delete rooms[k]);
+  try{localStorage.setItem('flow-mp-rooms',JSON.stringify(rooms));}catch(e){}
+}
+function deleteSavedRoom(rid){
+  const rooms=getSavedRooms();
+  delete rooms[rid];
+  try{localStorage.setItem('flow-mp-rooms',JSON.stringify(rooms));}catch(e){}
+  renderSavedRooms();
+}
+function renderSavedRooms(){
+  const wrap=$('mpSavedWrap'), list=$('mpSavedList');
+  if(!wrap||!list)return;
+  const rooms=getSavedRooms();
+  const entries=Object.values(rooms).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+  wrap.classList.toggle('show',entries.length>0);
+  if(!entries.length){list.innerHTML='';return;}
+  list.innerHTML=entries.map(r=>{
+    const pls=Object.values((r.state&&r.state.players)||{});
+    const totSolved=pls.reduce((a,p)=>a+Object.keys(p.scores||{}).length,0);
+    return `<div class="saved-item">
+      <div class="saved-meta">
+        <b>${escHtml(r.roomId.toUpperCase())}</b>
+        <span>${pls.length} player${pls.length===1?'':'s'} · ${totSolved} score${totSolved===1?'':'s'} saved</span>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button class="mp-btn pri" data-resume="${escHtml(r.roomId)}" style="height:30px;padding:0 11px;font-size:12px">Resume</button>
+        <button class="mp-btn danger" data-del="${escHtml(r.roomId)}" style="height:30px;padding:0 8px;font-size:12px" title="Remove saved room">✕</button>
+      </div>
+    </div>`;
+  }).join('');
+  list.querySelectorAll('[data-resume]').forEach(b=>b.onclick=()=>mpJoinRoom(b.dataset.resume,true));
+  list.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>deleteSavedRoom(b.dataset.del));
 }
 function randomRoomId(){
   const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -2525,10 +2602,11 @@ function renderMpUI(){
   const inRoom=!!(mp.role && mp.state);
   $('mpLobby').style.display=inRoom?'none':'block';
   $('mpRoom').style.display=inRoom?'flex':'none';
-  if(!inRoom)return;
+  if(!inRoom){renderSavedRooms();return;}
 
   $('mpRoleTag').textContent=mp.role==='host'?'HOST':'GUEST';
   $('mpRoleTag').classList.toggle('host',mp.role==='host');
+  $('mpTakeoverBtn').style.display=mp.role==='guest'?'inline-block':'none';
   $('mpCodeTxt').textContent=mp.roomId.toUpperCase();
   $('mpCountTag').textContent=onlineCount()+'/'+MAX_PLAYERS+' Players';
   $('tabLevel').classList.toggle('on',mp.tab==='level');
@@ -2623,12 +2701,23 @@ function connectRelayClient(brokerIdx, onReady, onMsg, onFail){
   return cli;
 }
 
+function clearMpTimers(){
+  clearTimeout(mpJoinTimer);mpJoinTimer=null;
+  clearTimeout(mpFallbackTimer);mpFallbackTimer=null;
+  clearTimeout(mpElectTimer);mpElectTimer=null;
+  clearTimeout(mpPeerRetryTimer);mpPeerRetryTimer=null;
+  clearInterval(mpHbInterval);mpHbInterval=null;
+  clearInterval(mpWatchInterval);mpWatchInterval=null;
+}
+
 function hostBroadcast(msg){
   if(mp.role!=='host')return;
+  if(msg&&msg.type==='state'&&msg.state)saveRoomSnapshot(msg.state);
   mp.conns.forEach(c=>{try{if(c.open)c.send(msg);}catch(e){}});
   if(mp.mqtt && mp.mqtt.connected && mp.roomId){
     try{mp.mqtt.publish('flow3d/r/'+mp.roomId+'/out',JSON.stringify(msg));}catch(e){}
   }
+  if(mp.bc){try{mp.bc.postMessage({dir:'out',msg});}catch(e){}}
 }
 
 function hostMergeScore(pid, lk, best, stars, timeMs, ts){
@@ -2644,6 +2733,12 @@ function hostMergeScore(pid, lk, best, stars, timeMs, ts){
 
 function hostHandleIncoming(senderId, data, directSend){
   if(!data||!mp.state||mp.role!=='host')return;
+  if(senderId===mp.myId){
+    const msg={type:'id-collision',oldId:senderId};
+    if(directSend)directSend(msg);
+    else hostBroadcast(msg);
+    return;
+  }
   if(data.type==='join'){
     const existing=mp.state.players[senderId];
     if(!existing && onlineCount()>=MAX_PLAYERS){
@@ -2653,13 +2748,16 @@ function hostHandleIncoming(senderId, data, directSend){
       return;
     }
     const pname=String(data.name||'Player').trim().slice(0,18)||'Player';
-    const prevScores=(existing&&existing.scores)||{};
-    const merged=Object.assign({},prevScores,data.scores||{});
+    const baseScores=(existing&&existing.scores)?JSON.parse(JSON.stringify(existing.scores)):{};
     mp.state.players[senderId]={
       id:senderId,name:pname,isHost:false,online:true,
-      currentLevel:data.currentLevel||'5-0',scores:merged
+      joinedAt:(existing&&existing.joinedAt)||Date.now(),
+      currentLevel:data.currentLevel||'5-0',scores:baseScores
     };
-    const ev=pname+' joined the room';
+    Object.entries(data.scores||{}).forEach(([lk,sc])=>{
+      if(sc&&sc.stars)hostMergeScore(senderId,lk,sc.best,sc.stars,sc.timeMs||0,sc.ts);
+    });
+    const ev=pname+(existing?' rejoined the room':' joined the room');
     const stateMsg={type:'state',state:mp.state};
     if(directSend)directSend(stateMsg);
     hostBroadcast(stateMsg);
@@ -2700,27 +2798,181 @@ function guestSendToHost(payload){
   if(mp.role!=='guest')return;
   if(mp.transport==='webrtc' && mp.hostConn && mp.hostConn.open){
     try{mp.hostConn.send(payload);}catch(e){}
-  }else if(mp.transport==='relay' && mp.mqtt && mp.mqtt.connected && mp.roomId){
+  }else if(mp.transport==='local' && mp.bc){
+    try{mp.bc.postMessage({dir:'in',from:mp.myId,data:payload});}catch(e){}
+  }else if(mp.mqtt && mp.mqtt.connected && mp.roomId){
     try{mp.mqtt.publish('flow3d/r/'+mp.roomId+'/in',JSON.stringify({from:mp.myId,data:payload}));}catch(e){}
   }
 }
 
-function mpLeave(silent){
-  clearTimeout(mpJoinTimer);mpJoinTimer=null;
-  clearTimeout(mpFallbackTimer);mpFallbackTimer=null;
-  if(mp.role==='host' && mp.mqtt && mp.mqtt.connected && mp.roomId){
-    try{mp.mqtt.publish('flow3d/r/'+mp.roomId+'/out',JSON.stringify({type:'host-closed'}));}catch(e){}
-  }else if(mp.role==='guest'){
-    guestSendToHost({type:'leave'});
-  }
+function pickNextHost(state, excludeId){
+  if(!state||!state.players)return null;
+  const cands=Object.values(state.players)
+    .filter(p=>p.online && p.id!==excludeId)
+    .sort((a,b)=>((a.joinedAt||0)-(b.joinedAt||0)) || a.id.localeCompare(b.id));
+  return cands[0]||null;
+}
+
+function startHostEngine(rid, baseState, isTakeover){
+  clearMpTimers();
   if(mp.hostConn){try{mp.hostConn.close();}catch(e){}}
   mp.conns.forEach(c=>{try{c.close();}catch(e){}});
   mp.conns.clear();
   if(mp.peer){try{mp.peer.destroy();}catch(e){}}
   if(mp.mqtt){try{mp.mqtt.end(true);}catch(e){}}
-  mp.peer=null;mp.mqtt=null;mp.transport=null;mp.role=null;mp.roomId=null;mp.myId=null;mp.hostConn=null;mp.state=null;
+  if(mp.bc){try{mp.bc.close();}catch(e){}}
+  mp.peer=null;mp.mqtt=null;mp.bc=null;mp.hostConn=null;
+
+  const name=setPlayerName($('mpName').value);
+  const myId=mp.myId||getClientId();
+  mp.role='host';mp.roomId=rid;mp.myId=myId;mp.transport='host';mp.viewLevel=size+'-'+lvl;
+
+  const st=baseState ? JSON.parse(JSON.stringify(baseState)) : {roomId:rid,hostId:myId,epoch:0,maxPlayers:MAX_PLAYERS,players:{}};
+  st.roomId=rid;
+  st.hostId=myId;
+  st.epoch=(st.epoch||0)+1;
+  st.maxPlayers=MAX_PLAYERS;
+  Object.values(st.players).forEach(p=>{
+    if(p.isHost && p.id!==myId)p.online=false;
+    p.isHost=(p.id===myId);
+  });
+  const mePrev=st.players[myId];
+  st.players[myId]={
+    id:myId,name,isHost:true,online:true,
+    joinedAt:(mePrev&&mePrev.joinedAt)||Date.now(),
+    currentLevel:size+'-'+lvl,
+    scores:(mePrev&&mePrev.scores)?JSON.parse(JSON.stringify(mePrev.scores)):{}
+  };
+  mp.state=st;
+  Object.entries(getLocalScoresForRoom()).forEach(([lk,sc])=>{
+    hostMergeScore(myId,lk,sc.best,sc.stars,sc.timeMs||0,sc.ts);
+  });
+  saveRoomSnapshot(mp.state);
+
+  try{window.history.replaceState({},'',location.pathname+'?room='+rid.toUpperCase());}catch(e){}
+  setMpStatus(isTakeover?'You took over as Host! Session continues.':'Room live! Share the invite link or scan the QR code (max 10 players).');
+  renderMpUI();
+  if(!isTakeover)renderRoomQR(true);
+  else renderRoomQR(false);
+  showToast(isTakeover?('You are now Host of '+rid.toUpperCase()):('Room '+rid.toUpperCase()+' live!'));
+
+  // Local same-browser tab channel (instant zero-latency sync)
+  if(typeof BroadcastChannel!=='undefined'){
+    const bc=new BroadcastChannel('flow3d-r-'+rid);
+    mp.bc=bc;
+    bc.onmessage=ev=>{
+      const d=ev.data;
+      if(d&&d.dir==='in'&&d.from&&d.data)hostHandleIncoming(d.from,d.data,null);
+    };
+    bc.postMessage({dir:'out',msg:{type:'state',state:mp.state}});
+    if(isTakeover)bc.postMessage({dir:'out',msg:{type:'event',text:name+' took over as Host!'}});
+  }
+
+  // Transport A: Direct WebRTC P2P (PeerJS) with retry in case old host ID is expiring
+  const bindHostPeer=(attempt)=>{
+    if(typeof Peer==='undefined'||mp.role!=='host'||mp.roomId!==rid)return;
+    const peer=new Peer(rid,PEER_OPTS);
+    mp.peer=peer;
+    peer.on('disconnected',()=>{
+      if(mp.peer===peer && !peer.destroyed){try{peer.reconnect();}catch(e){}}
+    });
+    peer.on('connection',conn=>{
+      let boundId=conn.peer;
+      conn.on('data',data=>{
+        if(data&&data.type==='join'&&data.clientId){
+          boundId=(data.clientId===mp.myId)?conn.peer:data.clientId;
+        }
+        mp.conns.set(boundId,conn);
+        hostHandleIncoming(boundId,data,msg=>{
+          try{conn.send(msg);}catch(e){}
+          if(msg.type==='full')setTimeout(()=>{try{conn.close();}catch(e){}},200);
+        });
+      });
+      conn.on('close',()=>{
+        mp.conns.delete(boundId);
+        hostHandleIncoming(boundId,{type:'leave'});
+      });
+    });
+    peer.on('error',err=>{
+      if(err.type==='unavailable-id' && attempt<4 && mp.role==='host' && mp.roomId===rid){
+        try{peer.destroy();}catch(e){}
+        mpPeerRetryTimer=setTimeout(()=>bindHostPeer(attempt+1),3500);
+      }
+    });
+  };
+  bindHostPeer(0);
+
+  // Transport B: WSS Relay listener + immediate takeover broadcast
+  mp.mqtt=connectRelayClient(0,cli=>{
+    if(mp.role!=='host'||mp.roomId!==rid){try{cli.end(true);}catch(e){}return;}
+    mp.mqtt=cli;
+    cli.subscribe('flow3d/r/'+rid+'/in',()=>{
+      hostBroadcast({type:'state',state:mp.state});
+      if(isTakeover)hostBroadcast({type:'event',text:name+' took over as Host!'});
+    });
+  },msg=>{
+    if(msg&&msg.from&&msg.data)hostHandleIncoming(msg.from,msg.data,null);
+  },null);
+
+  // Host Heartbeat every 4s so guests know host is alive
+  mpHbInterval=setInterval(()=>{
+    if(mp.role==='host'&&mp.state){
+      hostBroadcast({type:'hb',hostId:mp.myId,epoch:mp.state.epoch,ts:Date.now()});
+    }
+  },4000);
+}
+
+function scheduleHostElection(reason){
+  if(mp.role!=='guest'||!mp.state||mpElectTimer)return;
+  const oldHostId=mp.state.hostId;
+  const cands=Object.values(mp.state.players)
+    .filter(p=>p.online && p.id!==oldHostId)
+    .sort((a,b)=>((a.joinedAt||0)-(b.joinedAt||0)) || a.id.localeCompare(b.id));
+  const myRank=cands.findIndex(p=>p.id===mp.myId);
+  if(myRank<0)return;
+  const delay=900 + myRank*2200;
+  setMpStatus('Host left/dropped — electing new host...');
+  mpElectTimer=setTimeout(()=>{
+    mpElectTimer=null;
+    if(mp.role==='guest'&&mp.state&&mp.state.hostId===oldHostId){
+      startHostEngine(mp.roomId,mp.state,true);
+    }
+  },delay);
+}
+
+function mpLeave(silent){
+  clearMpTimers();
+  let flushDelay=0;
+  if(mp.role==='host' && mp.state){
+    const next=pickNextHost(mp.state,mp.myId);
+    if(mp.state.players[mp.myId])mp.state.players[mp.myId].online=false;
+    saveRoomSnapshot(mp.state);
+    if(next){
+      hostBroadcast({type:'host-transfer',newHostId:next.id,state:mp.state});
+      flushDelay=140;
+    }else{
+      hostBroadcast({type:'state',state:mp.state});
+      flushDelay=80;
+    }
+  }else if(mp.role==='guest'){
+    if(mp.state)saveRoomSnapshot(mp.state);
+    guestSendToHost({type:'leave'});
+    flushDelay=80;
+  }
+  const oldPeer=mp.peer, oldMqtt=mp.mqtt, oldBc=mp.bc, oldHostConn=mp.hostConn, oldConns=Array.from(mp.conns.values());
+  mp.conns.clear();
+  mp.peer=null;mp.mqtt=null;mp.bc=null;mp.transport=null;mp.role=null;mp.roomId=null;mp.myId=null;mp.hostConn=null;mp.state=null;
   if(typeof lastQrUrl!=='undefined')lastQrUrl='';
   if($('mpQrBox'))$('mpQrBox').classList.remove('show');
+  const teardown=()=>{
+    if(oldHostConn){try{oldHostConn.close();}catch(e){}}
+    oldConns.forEach(c=>{try{c.close();}catch(e){}});
+    if(oldPeer){try{oldPeer.destroy();}catch(e){}}
+    if(oldMqtt){try{oldMqtt.end(true);}catch(e){}}
+    if(oldBc){try{oldBc.close();}catch(e){}}
+  };
+  if(flushDelay>0 && !silent)setTimeout(teardown,flushDelay);
+  else teardown();
   if(!silent){
     setMpStatus('');
     try{window.history.replaceState&&window.history.replaceState({},'',location.pathname);}catch(e){}
@@ -2731,155 +2983,175 @@ window.addEventListener('beforeunload',()=>mpLeave(true));
 
 function mpCreateRoom(){
   mpLeave(true);
-  const name=setPlayerName($('mpName').value);
-  const rid=randomRoomId();
-  mp.role='host';mp.roomId=rid;mp.myId=rid;mp.viewLevel=size+'-'+lvl;
-  mp.state={
-    roomId:rid, hostId:rid, maxPlayers:MAX_PLAYERS,
-    players:{
-      [rid]:{id:rid,name,isHost:true,online:true,currentLevel:size+'-'+lvl,scores:getLocalScoresForRoom()}
-    }
-  };
-  try{window.history.replaceState({},'',location.pathname+'?room='+rid.toUpperCase());}catch(e){}
-  setMpStatus('Room live! Share the invite link or scan the QR code (max 10 players).');
-  renderMpUI();
-  renderRoomQR(true);
-  showToast('Room '+rid.toUpperCase()+' created!');
-
-  // Transport A: Direct WebRTC P2P (PeerJS)
-  if(typeof Peer!=='undefined'){
-    const peer=new Peer(rid,PEER_OPTS);
-    mp.peer=peer;
-    peer.on('disconnected',()=>{
-      if(mp.peer===peer && !peer.destroyed){try{peer.reconnect();}catch(e){}}
-    });
-    peer.on('connection',conn=>{
-      mp.conns.set(conn.peer,conn);
-      conn.on('open',()=>{mp.conns.set(conn.peer,conn);});
-      conn.on('data',data=>{
-        hostHandleIncoming(conn.peer,data,msg=>{
-          try{conn.send(msg);}catch(e){}
-          if(msg.type==='full')setTimeout(()=>{try{conn.close();}catch(e){}},200);
-        });
-      });
-      conn.on('close',()=>{
-        mp.conns.delete(conn.peer);
-        hostHandleIncoming(conn.peer,{type:'leave'});
-      });
-    });
-    peer.on('error',()=>{/* WSS relay remains active automatically */});
-  }
-
-  // Transport B: Automatic WSS Relay listener so mobile/NAT-restricted guests always connect
-  mp.mqtt=connectRelayClient(0,cli=>{
-    if(mp.role!=='host'||mp.roomId!==rid){try{cli.end(true);}catch(e){}return;}
-    mp.mqtt=cli;
-    cli.subscribe('flow3d/r/'+rid+'/in');
-  },msg=>{
-    if(msg&&msg.from&&msg.data)hostHandleIncoming(msg.from,msg.data,null);
-  },null);
+  mp.myId=getClientId();
+  startHostEngine(randomRoomId(),null,false);
 }
 
-function mpJoinRoom(rawCode){
+function mpJoinRoom(rawCode, allowRevive){
   const rid=parseRoomInput(rawCode);
   if(!rid){setMpStatus('Enter a valid room code or invite link.',true);return;}
+  const savedEntry=getSavedRooms()[rid]||null;
   mpLeave(true);
   const name=setPlayerName($('mpName').value);
-  const guestId='g-'+Math.random().toString(36).slice(2,10);
-  mp.myId=guestId;
+  const clientId=getClientId();
+  const ephemeralPeerId='g-'+Math.random().toString(36).slice(2,10);
+  mp.myId=clientId;
   setMpStatus('Connecting to '+rid.toUpperCase()+'...');
 
   let synced=false;
   let relayStarted=false;
 
-  const handleStateOrEvent=(data, via)=>{
+  const makeJoinData=()=>({type:'join',clientId:mp.myId,name,currentLevel:size+'-'+lvl,scores:getLocalScoresForRoom()});
+
+  const sendRelayJoin=(cli)=>{
+    if(!cli||!cli.connected||mp.role==='host')return;
+    try{cli.publish('flow3d/r/'+rid+'/in',JSON.stringify({from:mp.myId,data:makeJoinData()}));}catch(e){}
+  };
+
+  const ensureRelayListener=()=>{
+    if(relayStarted)return;
+    relayStarted=true;
+    mp.mqtt=connectRelayClient(0,cli=>{
+      if(mp.role==='host'){try{cli.end(true);}catch(e){}return;}
+      mp.mqtt=cli;
+      cli.subscribe('flow3d/r/'+rid+'/out',()=>{
+        if(!synced){
+          sendRelayJoin(cli);
+          setTimeout(()=>{if(!synced)sendRelayJoin(cli);},1400);
+          setTimeout(()=>{if(!synced)sendRelayJoin(cli);},3200);
+        }
+      });
+    },msg=>{
+      handleIncomingFromHost(msg,'relay');
+    },null);
+  };
+
+  const handleIncomingFromHost=(data, via)=>{
     if(!data)return;
+    if(data.type==='id-collision' && !synced && data.oldId===mp.myId){
+      mp.myId=ephemeralPeerId;
+      const retryJoin=makeJoinData();
+      if(via==='local'&&mp.bc){try{mp.bc.postMessage({dir:'in',from:mp.myId,data:retryJoin});}catch(e){}}
+      else if(via==='webrtc'&&mp.hostConn&&mp.hostConn.open){try{mp.hostConn.send(retryJoin);}catch(e){}}
+      else if(mp.mqtt&&mp.mqtt.connected){sendRelayJoin(mp.mqtt);}
+      return;
+    }
     if(data.type==='full' && (!data.to || data.to===mp.myId)){
-      clearTimeout(mpJoinTimer);clearTimeout(mpFallbackTimer);
+      clearMpTimers();
       setMpStatus('Room is full ('+data.max+'/'+data.max+' players).',true);
       showToast('Room is full ('+data.max+'/'+data.max+')');
       mpLeave(true);
       return;
     }
-    if(data.type==='host-closed'){
-      clearTimeout(mpJoinTimer);clearTimeout(mpFallbackTimer);
-      showToast('Host closed the room.');
-      mpLeave(true);
-      setMpStatus('Host disconnected — room closed.',true);
+    if(data.type==='hb'){
+      if(mp.state && (!data.epoch || data.epoch>=mp.state.epoch)){
+        mp.lastHostSeen=Date.now();
+        if(mpElectTimer){clearTimeout(mpElectTimer);mpElectTimer=null;}
+      }
       return;
     }
-    if(data.type==='state'){
-      clearTimeout(mpJoinTimer);clearTimeout(mpFallbackTimer);
+    if(data.type==='host-transfer' && data.state){
+      mp.state=data.state;
+      saveRoomSnapshot(mp.state);
+      if(data.newHostId===mp.myId){
+        startHostEngine(rid,data.state,true);
+      }else{
+        if(mp.transport==='webrtc')mp.transport='relay';
+        ensureRelayListener();
+        setMpStatus('Host transferred — reconnecting...');
+        scheduleHostElection('transfer');
+      }
+      return;
+    }
+    if(data.type==='state' && data.state){
+      const curEpoch=(mp.state&&mp.state.epoch)||0;
+      const incEpoch=data.state.epoch||1;
+      if(synced && incEpoch<curEpoch)return;
+      if(!synced && data.state.hostId===mp.myId){
+        mp.myId=ephemeralPeerId;
+        const retryJoin=makeJoinData();
+        if(via==='local'&&mp.bc){try{mp.bc.postMessage({dir:'in',from:mp.myId,data:retryJoin});}catch(e){}}
+        else if(via==='webrtc'&&mp.hostConn&&mp.hostConn.open){try{mp.hostConn.send(retryJoin);}catch(e){}}
+        else if(mp.mqtt&&mp.mqtt.connected){sendRelayJoin(mp.mqtt);}
+        return;
+      }
+      clearTimeout(mpJoinTimer);mpJoinTimer=null;
+      clearTimeout(mpFallbackTimer);mpFallbackTimer=null;
+      if(mpElectTimer){clearTimeout(mpElectTimer);mpElectTimer=null;}
       const first=!synced;
+      const hostChanged=synced && mp.state && mp.state.hostId!==data.state.hostId;
       synced=true;
-      mp.role='guest';mp.roomId=rid;mp.transport=via;mp.state=data.state;
-      if(via==='webrtc' && mp.mqtt){try{mp.mqtt.end(true);}catch(e){}mp.mqtt=null;}
-      if(via==='relay' && mp.peer){try{mp.peer.destroy();}catch(e){}mp.peer=null;mp.hostConn=null;}
-      setMpStatus(via==='webrtc'?'Connected (Direct P2P)!':'Connected to host!');
+      mp.role='guest';mp.roomId=rid;mp.state=data.state;mp.lastHostSeen=Date.now();
+      if(first || via==='relay' || via==='local')mp.transport=via;
+      if(hostChanged && mp.transport==='webrtc')mp.transport='relay';
+      saveRoomSnapshot(mp.state);
+      try{window.history.replaceState({},'',location.pathname+'?room='+rid.toUpperCase());}catch(e){}
+      setMpStatus(mp.transport==='webrtc'?'Connected (Direct P2P)!':'Connected to host!');
       renderMpUI();
-      if(first)showToast('Joined room '+rid.toUpperCase());
+      if(first){
+        showToast('Joined room '+rid.toUpperCase());
+        ensureRelayListener();
+        mpWatchInterval=setInterval(()=>{
+          if(mp.role==='guest'&&mp.state&&Date.now()-mp.lastHostSeen>11000){
+            scheduleHostElection('timeout');
+          }
+        },3000);
+      }
     }else if(data.type==='event' && synced){
       showToast(data.text);
     }
   };
 
-  // Automatic WSS Relay fallback if direct WebRTC is blocked by NAT/firewall
-  const startRelayFallback=()=>{
-    if(synced || relayStarted)return;
-    relayStarted=true;
-    setMpStatus('Direct P2P blocked by NAT — connecting via encrypted relay...');
-    mp.mqtt=connectRelayClient(0,cli=>{
-      if(synced){try{cli.end(true);}catch(e){}return;}
-      mp.mqtt=cli;
-      cli.subscribe('flow3d/r/'+rid+'/out',()=>{
-        const joinPayload={from:guestId,data:{type:'join',name,currentLevel:size+'-'+lvl,scores:getLocalScoresForRoom()}};
-        cli.publish('flow3d/r/'+rid+'/in',JSON.stringify(joinPayload));
-        setTimeout(()=>{if(!synced && cli.connected)cli.publish('flow3d/r/'+rid+'/in',JSON.stringify(joinPayload));},1800);
-      });
-    },msg=>{
-      handleStateOrEvent(msg,'relay');
-    },()=>{
-      if(!synced)setMpStatus('Could not reach room '+rid.toUpperCase()+'. Check internet connection.',true);
-    });
-  };
+  // Local same-browser tab channel (instant discovery for tabs on same device)
+  if(typeof BroadcastChannel!=='undefined'){
+    const bc=new BroadcastChannel('flow3d-r-'+rid);
+    mp.bc=bc;
+    bc.onmessage=ev=>{
+      const d=ev.data;
+      if(d&&d.dir==='out'&&d.msg)handleIncomingFromHost(d.msg,'local');
+    };
+    bc.postMessage({dir:'in',from:mp.myId,data:makeJoinData()});
+  }
 
-  // Overall timeout if host truly doesn't exist / is offline
+  // Start WSS relay immediately in parallel with WebRTC so cross-device hosts respond in <1s
+  ensureRelayListener();
+
+  // Timeout: if no live host responds within 8.5s, revive from localStorage if we have a saved snapshot
+  const timeoutMs=(allowRevive || savedEntry)?8500:12000;
   mpJoinTimer=setTimeout(()=>{
-    if(!synced){
-      setMpStatus('Room '+rid.toUpperCase()+' not found or host is offline.',true);
-      mpLeave(true);
+    if(!synced && mp.role!=='host'){
+      if(savedEntry && savedEntry.state){
+        showToast('No active host — reviving saved room '+rid.toUpperCase()+' as Host!');
+        startHostEngine(rid,savedEntry.state,false);
+      }else{
+        setMpStatus('Room '+rid.toUpperCase()+' not found or host is offline.',true);
+        mpLeave(true);
+      }
     }
-  },14000);
+  },timeoutMs);
 
-  // Try Direct WebRTC P2P first; automatically trigger relay fallback after 4s if WebRTC hasn't connected
+  // Also attempt Direct WebRTC P2P in parallel
   if(typeof Peer!=='undefined'){
-    const peer=new Peer(guestId,PEER_OPTS);
+    const peer=new Peer(ephemeralPeerId,PEER_OPTS);
     mp.peer=peer;
-    mpFallbackTimer=setTimeout(startRelayFallback,4000);
-
     peer.on('open',()=>{
-      if(synced)return;
-      setMpStatus('Trying direct P2P handshake with '+rid.toUpperCase()+'...');
+      if(synced||mp.role==='host')return;
       const conn=peer.connect(rid,{reliable:true,serialization:'json'});
       mp.hostConn=conn;
       const sendJoin=()=>{
-        try{conn.send({type:'join',name,currentLevel:size+'-'+lvl,scores:getLocalScoresForRoom()});}catch(e){}
+        try{conn.send(makeJoinData());}catch(e){}
       };
       if(conn.open)sendJoin();
       else conn.on('open',sendJoin);
-      conn.on('data',data=>handleStateOrEvent(data,'webrtc'));
+      conn.on('data',data=>handleIncomingFromHost(data,'webrtc'));
       conn.on('close',()=>{
         if(mp.role==='guest' && mp.transport==='webrtc'){
-          showToast('Host disconnected — room closed.');
-          mpLeave(true);
-          setMpStatus('Host disconnected — room closed.',true);
+          mp.transport='relay';
+          ensureRelayListener();
+          scheduleHostElection('webrtc-close');
         }
       });
-      conn.on('error',()=>startRelayFallback());
     });
-    peer.on('error',()=>startRelayFallback());
-  }else{
-    startRelayFallback();
   }
 }
 
@@ -2927,13 +3199,19 @@ function mpRename(){
 $('mpName').value=getPlayerName();
 $('mpNameLive').value=getPlayerName();
 populateMpLevelPicker();
+renderSavedRooms();
 $('bMp').onclick=()=>{mp.viewLevel=size+'-'+lvl;renderMpUI();$('mpModal').classList.add('show');};
 $('mpClose').onclick=()=>$('mpModal').classList.remove('show');
 $('mpModal').onclick=e=>{if(e.target===$('mpModal'))$('mpModal').classList.remove('show')};
 $('mpCreate').onclick=mpCreateRoom;
-$('mpJoin').onclick=()=>mpJoinRoom($('mpJoinInput').value);
-$('mpJoinInput').onkeydown=e=>{if(e.key==='Enter')mpJoinRoom($('mpJoinInput').value)};
+$('mpJoin').onclick=()=>mpJoinRoom($('mpJoinInput').value,true);
+$('mpJoinInput').onkeydown=e=>{if(e.key==='Enter')mpJoinRoom($('mpJoinInput').value,true)};
 $('mpLeave').onclick=()=>{mpLeave(false);showToast('Left multiplayer room');};
+$('mpTakeoverBtn').onclick=()=>{
+  if(mp.role==='guest'&&mp.state&&mp.roomId){
+    startHostEngine(mp.roomId,mp.state,true);
+  }
+};
 $('mpRenameBtn').onclick=mpRename;
 $('tabLevel').onclick=()=>{mp.tab='level';renderMpUI()};
 $('tabOverall').onclick=()=>{mp.tab='overall';renderMpUI()};
