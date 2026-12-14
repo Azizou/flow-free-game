@@ -379,38 +379,44 @@ const LEVELS={"5":[{"p":[[[0,1],[3,0]],[[0,2],[4,0]],[[0,3],[4,3]],[[1,3],[2,2]]
 
 // Palette order matches 5x5 Level 1: Yellow, Blue, Green, Red, Orange, Cyan, Magenta, Violet
 const THEMES={
+  'Solar System':{
+    world:'solar', light:false, bg:0x03050d, fog:0x03050d, fogDensity:0.008, accent:'#38bdf8',
+    plinth:0x0b1022, rim:0x60a5fa, tile:0x101830, tileLine:0x1e293b,
+    gridFloor:0x1e293b, crystal:0x1e293b, crystalEdge:0x38bdf8, particle:0x93c5fd,
+    c:['#ffea00','#2979ff','#00e676','#ff1744','#ff9100','#00e5ff','#e040fb','#b388ff']
+  },
+  'Cyber City':{
+    world:'city', light:false, bg:0x050412, fog:0x09051d, fogDensity:0.017, accent:'#ff2079',
+    plinth:0x110826, rim:0x00f0ff, tile:0x180c36, tileLine:0x4c1d95,
+    gridFloor:0x7c3aed, crystal:0x2e1065, crystalEdge:0x00f0ff, particle:0xff2079,
+    c:['#fffb00','#00f0ff','#39ff14','#ff2079','#ff6a00','#00ffa3','#d946ef','#a78bfa']
+  },
   Obsidian:{
-    light:false, bg:0x05070e, fog:0x05070e, accent:'#38bdf8',
+    world:'crystals', light:false, bg:0x05070e, fog:0x05070e, fogDensity:0.025, accent:'#38bdf8',
     plinth:0x0d1220, rim:0x38bdf8, tile:0x111827, tileLine:0x1f2937,
     gridFloor:0x1e293b, crystal:0x1e293b, crystalEdge:0x38bdf8, particle:0x7dd3fc,
     c:['#ffea00','#2979ff','#00e676','#ff1744','#ff9100','#00e5ff','#e040fb','#b388ff']
   },
-  Cyberpunk:{
-    light:false, bg:0x070214, fog:0x070214, accent:'#ff2079',
-    plinth:0x120628, rim:0xff2079, tile:0x1a0b38, tileLine:0x4c1d95,
-    gridFloor:0x6d28d9, crystal:0x2e1065, crystalEdge:0x00f0ff, particle:0xff2079,
-    c:['#fffb00','#00f0ff','#39ff14','#ff2079','#ff6a00','#00ffa3','#d946ef','#a78bfa']
-  },
   Abyss:{
-    light:false, bg:0x02131f, fog:0x02131f, accent:'#22d3ee',
+    world:'crystals', light:false, bg:0x02131f, fog:0x02131f, fogDensity:0.025, accent:'#22d3ee',
     plinth:0x062338, rim:0x22d3ee, tile:0x0a2e47, tileLine:0x164e63,
     gridFloor:0x0e7490, crystal:0x083344, crystalEdge:0x38bdf8, particle:0x67e8f9,
     c:['#ffd54f','#38bdf8','#34d399','#fb7185','#fb923c','#22d3ee','#c084fc','#f472b6']
   },
   Solaris:{
-    light:false, bg:0x160910, fog:0x160910, accent:'#fb923c',
+    world:'crystals', light:false, bg:0x160910, fog:0x160910, fogDensity:0.025, accent:'#fb923c',
     plinth:0x26101c, rim:0xfb923c, tile:0x331625, tileLine:0x6b2737,
     gridFloor:0x7c2d12, crystal:0x431407, crystalEdge:0xfbbf24, particle:0xfdba74,
     c:['#ffd166','#38bdf8','#4ade80','#ff4d6d','#ff8c42','#2dd4bf','#e879f9','#facc15']
   },
   Aurora:{
-    light:false, bg:0x041214, fog:0x041214, accent:'#34d399',
+    world:'crystals', light:false, bg:0x041214, fog:0x041214, fogDensity:0.025, accent:'#34d399',
     plinth:0x0a2226, rim:0x34d399, tile:0x0f2d32, tileLine:0x1f5259,
     gridFloor:0x115e59, crystal:0x134e4a, crystalEdge:0x6ee7b7, particle:0xa7f3d0,
     c:['#fde047','#60a5fa','#34d399','#f43f5e','#fb923c','#22d3ee','#c084fc','#f472b6']
   },
   Ceramic:{
-    light:true, bg:0xeef2f7, fog:0xeef2f7, accent:'#2563eb',
+    world:'crystals', light:true, bg:0xeef2f7, fog:0xeef2f7, fogDensity:0.024, accent:'#2563eb',
     plinth:0xffffff, rim:0x94a3b8, tile:0xf1f5f9, tileLine:0xcbd5e1,
     gridFloor:0xcbd5e1, crystal:0xffffff, crystalEdge:0x94a3b8, particle:0x64748b,
     c:['#eab308','#2563eb','#16a34a','#e11d48','#ea580c','#0891b2','#9333ea','#db2777']
@@ -419,7 +425,7 @@ const THEMES={
 
 const $=id=>document.getElementById(id);
 let theme=localStorage.getItem('flow-theme');
-if(!THEMES[theme])theme='Obsidian';
+if(!THEMES[theme])theme='Solar System';
 let COLORS=THEMES[theme].c;
 
 let size=5,lvl=0,N=5,def,paths=[],done=[],moves=0,history=[],hintsLeft=3,hinted=new Set(),drawing=null,solved=false,muted=false,minMoves=5;
@@ -468,52 +474,429 @@ const dragLight=new THREE.PointLight(0xffffff,0,5.5,1.8);
 dragLight.position.set(0,1.2,0);
 scene.add(dragLight);
 
-// World Environment Group
+// World Environment Group (rebuilt per world theme)
 const envGroup=new THREE.Group();
 scene.add(envGroup);
+let worldUpdaters=[];
 
-// Receding Floor Grid
-let floorGrid=new THREE.GridHelper(64,32,0x1e293b,0x1e293b);
-floorGrid.position.y=-3.6;
-floorGrid.material.transparent=true;
-floorGrid.material.opacity=0.28;
-envGroup.add(floorGrid);
-
-// Floating 3D Geometric Crystals
-const crystals=[];
-const cryGeoA=new THREE.OctahedronGeometry(0.65,0);
-const cryGeoB=new THREE.IcosahedronGeometry(0.5,0);
-const cryMat=new THREE.MeshStandardMaterial({color:0x1e293b,roughness:0.25,metalness:0.75,flatShading:true});
-const cryEdgeMat=new THREE.LineBasicMaterial({color:0x38bdf8,transparent:true,opacity:0.45});
-for(let i=0;i<18;i++){
-  const angle=(i/18)*Math.PI*2 + (i%3)*0.22;
-  const rad=7.2 + (i%4)*2.6;
-  const g=i%2===0?cryGeoA:cryGeoB;
-  const m=new THREE.Mesh(g,cryMat);
-  const edges=new THREE.LineSegments(new THREE.EdgesGeometry(g),cryEdgeMat);
-  m.add(edges);
-  const sc=0.45 + (i%5)*0.24;
-  m.scale.setScalar(sc);
-  const baseY=-2.6 + (i%5)*1.15;
-  m.position.set(Math.cos(angle)*rad, baseY, Math.sin(angle)*rad - 1.5);
-  m.userData={angle,rad,baseY,speed:0.06+(i%4)*0.025,rotX:0.003+(i%3)*0.002,rotY:0.004+(i%4)*0.002,phase:i*1.1};
-  envGroup.add(m);
-  crystals.push(m);
+function makePlanetTexture(kind){
+  const c=document.createElement('canvas');c.width=256;c.height=128;
+  const g=c.getContext('2d');
+  if(kind==='sun'){
+    const gr=g.createLinearGradient(0,0,0,128);
+    gr.addColorStop(0,'#ff6b00');gr.addColorStop(0.5,'#ffd54f');gr.addColorStop(1,'#ff5200');
+    g.fillStyle=gr;g.fillRect(0,0,256,128);
+    for(let i=0;i<60;i++){
+      g.fillStyle=i%2?'rgba(255,245,180,0.45)':'rgba(255,90,0,0.45)';
+      g.beginPath();g.arc((i*47)%256,(i*29)%128,6+(i%5)*4,0,7);g.fill();
+    }
+  }else if(kind==='earth'){
+    g.fillStyle='#0b4f9c';g.fillRect(0,0,256,128);
+    g.fillStyle='#228b4e';
+    [[35,50,24,18],[70,42,18,14],[130,45,32,20],[185,68,26,18],[215,38,20,14],[95,88,22,12]].forEach(([x,y,rx,ry])=>{
+      g.beginPath();g.ellipse(x,y,rx,ry,0.3,0,7);g.fill();
+    });
+    g.fillStyle='#e2e8f0';g.fillRect(0,0,256,10);g.fillRect(0,118,256,10);
+    for(let i=0;i<18;i++){
+      g.fillStyle='rgba(255,255,255,0.42)';
+      g.beginPath();g.ellipse((i*43)%256,18+(i*17)%92,16+(i%4)*8,4+(i%3)*2,0.1,0,7);g.fill();
+    }
+  }else if(kind==='saturn'){
+    const bands=['#d8c29d','#c5a373','#e6d5b8','#b58e5a','#dec8a0','#9f7c4c','#e8d9be'];
+    bands.forEach((col,i)=>{g.fillStyle=col;g.fillRect(0,i*(128/bands.length),256,128/bands.length+1);});
+  }else if(kind==='jupiter'){
+    const bands=['#d9b896','#b85d38','#ecd8be','#c97c4b','#f0e2cc','#a84a2a','#d6ad84','#8c4a2f'];
+    bands.forEach((col,i)=>{g.fillStyle=col;g.fillRect(0,i*(128/bands.length),256,128/bands.length+1);});
+    g.fillStyle='#b9381c';g.beginPath();g.ellipse(150,76,22,12,0,0,7);g.fill();
+    g.fillStyle='#e06d44';g.beginPath();g.ellipse(150,76,14,7,0,0,7);g.fill();
+  }else if(kind==='mars'){
+    g.fillStyle='#c1440e';g.fillRect(0,0,256,128);
+    for(let i=0;i<36;i++){
+      g.fillStyle=i%3?'rgba(120,30,8,0.45)':'rgba(235,130,80,0.35)';
+      g.beginPath();g.arc((i*53)%256,(i*31)%128,5+(i%5)*4,0,7);g.fill();
+    }
+    g.fillStyle='rgba(255,245,235,0.75)';g.fillRect(0,0,256,8);
+  }else{
+    const gr=g.createLinearGradient(0,0,0,128);
+    gr.addColorStop(0,'#1e3a8a');gr.addColorStop(0.45,'#2563eb');gr.addColorStop(0.75,'#38bdf8');gr.addColorStop(1,'#1e3a8a');
+    g.fillStyle=gr;g.fillRect(0,0,256,128);
+    g.fillStyle='rgba(186,230,253,0.35)';
+    for(let y=18;y<115;y+=20)g.fillRect(0,y,256,4);
+  }
+  const tex=new THREE.CanvasTexture(c);
+  tex.colorSpace=THREE.SRGBColorSpace;
+  return tex;
 }
 
-// Ambient 3D Particles
-const P_COUNT=240;
-const pPos=new Float32Array(P_COUNT*3);
-for(let i=0;i<P_COUNT;i++){
-  pPos[i*3]=(Math.random()-0.5)*34;
-  pPos[i*3+1]=(Math.random()-0.5)*16;
-  pPos[i*3+2]=(Math.random()-0.5)*34;
+function makeBuildingTexture(accentHex){
+  const c=document.createElement('canvas');c.width=128;c.height=256;
+  const g=c.getContext('2d');
+  g.fillStyle='#090814';g.fillRect(0,0,128,256);
+  const cols=['#38bdf8','#ff2079','#fde047','#e2e8f0',accentHex];
+  for(let y=8;y<248;y+=12){
+    for(let x=6;x<122;x+=12){
+      const h=((x*13+y*7)*31)%100;
+      if(h<42){
+        g.fillStyle=cols[h%cols.length];
+        g.globalAlpha=0.45+(h%5)*0.12;
+        g.fillRect(x,y,7,6);
+      }
+    }
+  }
+  g.globalAlpha=1;
+  g.fillStyle=accentHex;g.fillRect(0,0,128,5);g.fillRect(0,124,128,3);
+  const tex=new THREE.CanvasTexture(c);
+  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+  tex.colorSpace=THREE.SRGBColorSpace;
+  return tex;
 }
-const pGeo=new THREE.BufferGeometry();
-pGeo.setAttribute('position',new THREE.BufferAttribute(pPos,3));
-const pMat=new THREE.PointsMaterial({color:0x7dd3fc,size:0.11,transparent:true,opacity:0.65,blending:THREE.AdditiveBlending,depthWrite:false});
-const starField=new THREE.Points(pGeo,pMat);
-envGroup.add(starField);
+
+function makeHoloTexture(label, colorHex){
+  const c=document.createElement('canvas');c.width=256;c.height=128;
+  const g=c.getContext('2d');
+  g.fillStyle='rgba(8,10,24,0.45)';g.fillRect(0,0,256,128);
+  g.strokeStyle=colorHex;g.lineWidth=4;g.strokeRect(4,4,248,120);
+  g.fillStyle=colorHex;g.globalAlpha=0.16;
+  for(let y=8;y<120;y+=8)g.fillRect(8,y,240,2);
+  g.globalAlpha=0.95;
+  g.font='700 30px Space Grotesk,sans-serif';g.textAlign='center';g.textBaseline='middle';
+  g.fillText(label,128,58);
+  g.font='600 13px JetBrains Mono,monospace';g.globalAlpha=0.7;
+  g.fillText('SECTOR // LIVE',128,94);
+  const tex=new THREE.CanvasTexture(c);
+  tex.colorSpace=THREE.SRGBColorSpace;
+  return tex;
+}
+
+function clearWorld(){
+  worldUpdaters=[];
+  while(envGroup.children.length)envGroup.remove(envGroup.children[0]);
+}
+
+function buildSolarSystemWorld(){
+  // Deep multi-colored starfield
+  const count=560;
+  const pos=new Float32Array(count*3), cols=new Float32Array(count*3);
+  const palette=[new THREE.Color(0xffffff),new THREE.Color(0xbfdbfe),new THREE.Color(0xfef08a),new THREE.Color(0xe9d5ff)];
+  for(let i=0;i<count;i++){
+    const th=Math.random()*Math.PI*2, ph=Math.acos(2*Math.random()-1), r=20+Math.random()*26;
+    pos[i*3]=r*Math.sin(ph)*Math.cos(th);
+    pos[i*3+1]=r*Math.cos(ph);
+    pos[i*3+2]=r*Math.sin(ph)*Math.sin(th);
+    const col=palette[i%palette.length];
+    cols[i*3]=col.r;cols[i*3+1]=col.g;cols[i*3+2]=col.b;
+  }
+  const sGeo=new THREE.BufferGeometry();
+  sGeo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  sGeo.setAttribute('color',new THREE.BufferAttribute(cols,3));
+  const stars=new THREE.Points(sGeo,new THREE.PointsMaterial({size:0.18,vertexColors:true,transparent:true,opacity:0.9,blending:THREE.AdditiveBlending,depthWrite:false}));
+  envGroup.add(stars);
+
+  // Distant colorful nebula glow clouds
+  [[0x4f46e5,-14,4,-18,22],[0x0ea5e9,15,-3,-16,20],[0x9333ea,2,-8,-20,24]].forEach(([hex,x,y,z,sc])=>{
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:hex,transparent:true,opacity:0.22,blending:THREE.AdditiveBlending,depthWrite:false}));
+    sp.position.set(x,y,z);sp.scale.setScalar(sc);
+    envGroup.add(sp);
+  });
+
+  // Glowing Sun in upper-left cosmos
+  const sunTex=makePlanetTexture('sun');
+  const sun=new THREE.Mesh(new THREE.SphereGeometry(2.1,32,24),new THREE.MeshBasicMaterial({map:sunTex}));
+  sun.position.set(-10.2,2.2,-8.8);
+  envGroup.add(sun);
+  const sunHalo=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:0xffb703,transparent:true,opacity:0.85,blending:THREE.AdditiveBlending,depthWrite:false}));
+  sunHalo.position.copy(sun.position);sunHalo.scale.setScalar(10.5);
+  envGroup.add(sunHalo);
+  const sunLight=new THREE.PointLight(0xffd580,2.2,45,1.2);
+  sunLight.position.copy(sun.position);
+  envGroup.add(sunLight);
+
+  // Orbiting Planets around the floating game board
+  const planetDefs=[
+    {kind:'earth',  r:0.92, rad:7.6,  y:0.4,  angle:0.45, speed:0.095, spin:0.45, moon:true},
+    {kind:'saturn', r:1.08, rad:9.6,  y:1.5,  angle:2.45, speed:0.055, spin:0.32, rings:true},
+    {kind:'mars',   r:0.65, rad:7.2,  y:-1.2, angle:4.15, speed:0.12,  spin:0.55},
+    {kind:'jupiter',r:1.38, rad:11.8, y:-0.6, angle:5.65, speed:0.042, spin:0.65},
+    {kind:'neptune',r:0.84, rad:10.4, y:2.1,  angle:1.35, speed:0.065, spin:0.40}
+  ];
+  const planets=[];
+  planetDefs.forEach(d=>{
+    // Subtle orbital path ring
+    const orbRing=new THREE.Mesh(
+      new THREE.RingGeometry(d.rad-0.025,d.rad+0.025,96),
+      new THREE.MeshBasicMaterial({color:0x60a5fa,transparent:true,opacity:0.12,side:THREE.DoubleSide})
+    );
+    orbRing.rotation.x=Math.PI/2;
+    orbRing.position.y=d.y;
+    envGroup.add(orbRing);
+
+    const grp=new THREE.Group();
+    const mesh=new THREE.Mesh(
+      new THREE.SphereGeometry(d.r,32,24),
+      new THREE.MeshStandardMaterial({map:makePlanetTexture(d.kind),roughness:0.7,metalness:0.05})
+    );
+    grp.add(mesh);
+
+    if(d.rings){
+      const rGeo=new THREE.RingGeometry(d.r*1.38,d.r*2.32,48);
+      const rMat=new THREE.MeshBasicMaterial({color:0xe5cfa3,transparent:true,opacity:0.68,side:THREE.DoubleSide});
+      const ring=new THREE.Mesh(rGeo,rMat);
+      ring.rotation.x=Math.PI/2.45;ring.rotation.y=0.28;
+      grp.add(ring);
+    }
+    let moon=null;
+    if(d.moon){
+      moon=new THREE.Mesh(new THREE.SphereGeometry(0.22,16,12),new THREE.MeshStandardMaterial({color:0xd1d5db,roughness:0.9}));
+      grp.add(moon);
+    }
+    envGroup.add(grp);
+    planets.push({grp,mesh,moon,d});
+  });
+
+  // Asteroid Belt
+  const astGeo=new THREE.DodecahedronGeometry(0.16,0);
+  const astMat=new THREE.MeshStandardMaterial({color:0x64748b,roughness:0.9,flatShading:true});
+  const asteroids=[];
+  for(let i=0;i<42;i++){
+    const m=new THREE.Mesh(astGeo,astMat);
+    const a=(i/42)*Math.PI*2 + Math.random()*0.2;
+    const rad=8.4 + (i%5)*0.65;
+    const y=-2.4 + (i%6)*0.45;
+    m.scale.setScalar(0.55+(i%4)*0.35);
+    m.position.set(Math.cos(a)*rad,y,Math.sin(a)*rad);
+    envGroup.add(m);
+    asteroids.push({m,a,rad,y,spd:0.04+(i%3)*0.02});
+  }
+
+  // Occasional shooting star
+  const comet=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.06,2.2,8),new THREE.MeshBasicMaterial({color:0xe0f2fe,transparent:true,opacity:0}));
+  comet.rotation.z=Math.PI/3;
+  envGroup.add(comet);
+
+  worldUpdaters.push((dt,t)=>{
+    stars.rotation.y=t*0.008;
+    sun.rotation.y=t*0.14;
+    sunHalo.scale.setScalar(10.5 + Math.sin(t*2.1)*0.45);
+    for(const p of planets){
+      p.d.angle+=p.d.speed*dt;
+      p.grp.position.set(Math.cos(p.d.angle)*p.d.rad, p.d.y + Math.sin(t*0.7+p.d.rad)*0.18, Math.sin(p.d.angle)*p.d.rad - 0.8);
+      p.mesh.rotation.y+=p.d.spin*dt;
+      if(p.moon){
+        p.moon.position.set(Math.cos(t*1.4)*1.55, 0.25, Math.sin(t*1.4)*1.55);
+      }
+    }
+    for(const as of asteroids){
+      as.a+=as.spd*dt;
+      as.m.position.set(Math.cos(as.a)*as.rad,as.y,Math.sin(as.a)*as.rad);
+      as.m.rotation.x+=dt*0.7;as.m.rotation.y+=dt*0.5;
+    }
+    const phase=(t%7.5);
+    if(phase<1.2){
+      const k=phase/1.2;
+      comet.material.opacity=Math.sin(k*Math.PI)*0.85;
+      comet.position.set(-14+k*28, 7-k*5, -14);
+    }else comet.material.opacity=0;
+  });
+}
+
+function buildCyberCityWorld(){
+  // Neon City Plaza Floor Grid far below
+  const floor=new THREE.GridHelper(76,38,0x00f0ff,0x4c1d95);
+  floor.position.y=-7.6;
+  floor.material.transparent=true;floor.material.opacity=0.38;
+  envGroup.add(floor);
+
+  // Glowing Plaza Energy Rings under the floating board
+  [4.8,6.6].forEach((rad,i)=>{
+    const ring=new THREE.Mesh(
+      new THREE.RingGeometry(rad-0.08,rad+0.08,64),
+      new THREE.MeshBasicMaterial({color:i?0xff2079:0x00f0ff,transparent:true,opacity:0.45,side:THREE.DoubleSide})
+    );
+    ring.rotation.x=-Math.PI/2;ring.position.y=-7.5;
+    envGroup.add(ring);
+  });
+
+  // Procedural Skyscraper Textures
+  const texCyan=makeBuildingTexture('#00f0ff');
+  const texPink=makeBuildingTexture('#ff2079');
+  const texGold=makeBuildingTexture('#facc15');
+  const bTexList=[texCyan,texPink,texGold];
+  const beacons=[];
+
+  // 34 Futuristic Skyscrapers surrounding the city center
+  for(let i=0;i<34;i++){
+    const angle=(i/34)*Math.PI*2 + (i%2)*0.07;
+    const ringIdx=i%3;
+    const rad=8.4 + ringIdx*2.8 + (i%4)*0.45;
+    const w=1.1 + (i%3)*0.48;
+    const d=1.1 + ((i+1)%3)*0.48;
+    const h=5.5 + ((i*7)%10)*1.15 + ringIdx*1.4;
+    const tex=bTexList[i%3];
+    const mat=new THREE.MeshStandardMaterial({
+      map:tex,emissive:0xffffff,emissiveMap:tex,emissiveIntensity:0.42,
+      roughness:0.35,metalness:0.65
+    });
+    const bldg=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+    const bx=Math.cos(angle)*rad, bz=Math.sin(angle)*rad - 1.2;
+    bldg.position.set(bx, -7.6 + h/2, bz);
+    envGroup.add(bldg);
+
+    // Rooftop spire + pulsing beacon on taller towers
+    if(h>10){
+      const spire=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.06,1.6,6),new THREE.MeshBasicMaterial({color:0x94a3b8}));
+      spire.position.set(bx, -7.6+h+0.8, bz);
+      envGroup.add(spire);
+      const bCol=i%2?0xff2079:0x00f0ff;
+      const bSp=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:bCol,transparent:true,opacity:0.9,blending:THREE.AdditiveBlending,depthWrite:false}));
+      bSp.position.set(bx, -7.6+h+1.6, bz);bSp.scale.setScalar(0.95);
+      envGroup.add(bSp);
+      beacons.push({sp:bSp,phase:i*0.9});
+    }
+  }
+
+  // Flying Hover-Traffic (38 aerial vehicles streaming on multi-level sky lanes)
+  const cars=[];
+  const carGeo=new THREE.BoxGeometry(0.16,0.08,0.52);
+  const tailGeo=new THREE.BoxGeometry(0.08,0.04,1.35);
+  for(let i=0;i<38;i++){
+    const lane=i%3;
+    const dir=i%2?1:-1;
+    const rad=6.6 + lane*1.85 + (i%2)*0.55;
+    const y=-5.4 + lane*2.4 + ((i%4)-1.5)*0.35;
+    const col=dir>0?0x00f0ff:0xff2079;
+    const grp=new THREE.Group();
+    const body=new THREE.Mesh(carGeo,new THREE.MeshBasicMaterial({color:0xffffff}));
+    const tail=new THREE.Mesh(tailGeo,new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:0.72}));
+    tail.position.z=-0.85*dir;
+    grp.add(body,tail);
+    envGroup.add(grp);
+    cars.push({grp,rad,y,dir,angle:(i/38)*Math.PI*2,speed:(0.24+(i%5)*0.07)*dir});
+  }
+
+  // Floating Holographic Billboards
+  const holoDefs=[
+    ['FLOW // 3D','#00f0ff',-7.4,1.6,-5.8,0.55],
+    ['NEO PLAZA','#ff2079',7.6,1.2,-5.2,-0.55],
+    ['CYBER GRID','#facc15',-8.2,-1.1,2.2,1.15],
+    ['SKYNET HUB','#38bdf8',8.2,-0.9,2.4,-1.15]
+  ];
+  const holos=[];
+  holoDefs.forEach(([txt,hex,x,y,z,ry],idx)=>{
+    const m=new THREE.Mesh(
+      new THREE.PlaneGeometry(2.6,1.3),
+      new THREE.MeshBasicMaterial({map:makeHoloTexture(txt,hex),transparent:true,opacity:0.85,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false})
+    );
+    m.position.set(x,y,z);m.rotation.y=ry;
+    envGroup.add(m);
+    holos.push({m,baseY:y,phase:idx*1.6});
+  });
+
+  // Sweeping Rooftop Searchlight Beams
+  const beams=[];
+  [[-9,-5,0x00f0ff],[9,-5,0xff2079],[-7,6,0x38bdf8],[7,6,0xa855f7]].forEach(([x,z,hex],i)=>{
+    const cone=new THREE.Mesh(
+      new THREE.ConeGeometry(1.5,14,16,1,true),
+      new THREE.MeshBasicMaterial({color:hex,transparent:true,opacity:0.09,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false})
+    );
+    cone.position.set(x,1.5,z);
+    envGroup.add(cone);
+    beams.push({cone,phase:i*1.7});
+  });
+
+  // Rising Neon City Motes
+  const mCount=220, mPos=new Float32Array(mCount*3);
+  for(let i=0;i<mCount;i++){
+    mPos[i*3]=(Math.random()-0.5)*30;
+    mPos[i*3+1]=-7+Math.random()*14;
+    mPos[i*3+2]=(Math.random()-0.5)*30;
+  }
+  const mGeo=new THREE.BufferGeometry();
+  mGeo.setAttribute('position',new THREE.BufferAttribute(mPos,3));
+  const motes=new THREE.Points(mGeo,new THREE.PointsMaterial({color:0x00f0ff,size:0.10,transparent:true,opacity:0.55,blending:THREE.AdditiveBlending,depthWrite:false}));
+  envGroup.add(motes);
+
+  worldUpdaters.push((dt,t)=>{
+    for(const c of cars){
+      c.angle+=c.speed*dt;
+      const x=Math.cos(c.angle)*c.rad, z=Math.sin(c.angle)*c.rad - 0.6;
+      c.grp.position.set(x,c.y,z);
+      c.grp.rotation.y=-c.angle + (c.dir>0?0:Math.PI);
+    }
+    for(const b of beacons){
+      b.sp.material.opacity=0.35 + Math.abs(Math.sin(t*2.8+b.phase))*0.65;
+    }
+    for(const h of holos){
+      h.m.position.y=h.baseY + Math.sin(t*1.6+h.phase)*0.22;
+    }
+    for(const bm of beams){
+      bm.cone.rotation.z=Math.sin(t*0.55+bm.phase)*0.42;
+      bm.cone.rotation.x=Math.cos(t*0.42+bm.phase)*0.28;
+    }
+    motes.rotation.y=t*0.025;
+  });
+}
+
+function buildCrystalWorld(T){
+  const floor=new THREE.GridHelper(64,32,T.gridFloor,T.gridFloor);
+  floor.position.y=-3.6;
+  floor.material.transparent=true;
+  floor.material.opacity=T.light?0.35:0.26;
+  envGroup.add(floor);
+
+  const cryGeoA=new THREE.OctahedronGeometry(0.65,0);
+  const cryGeoB=new THREE.IcosahedronGeometry(0.5,0);
+  const cryMat=new THREE.MeshStandardMaterial({color:T.crystal,roughness:0.25,metalness:0.75,flatShading:true});
+  const cryEdgeMat=new THREE.LineBasicMaterial({color:T.crystalEdge,transparent:true,opacity:0.45});
+  const crystals=[];
+  for(let i=0;i<18;i++){
+    const angle=(i/18)*Math.PI*2 + (i%3)*0.22;
+    const rad=7.2 + (i%4)*2.6;
+    const g=i%2===0?cryGeoA:cryGeoB;
+    const m=new THREE.Mesh(g,cryMat);
+    m.add(new THREE.LineSegments(new THREE.EdgesGeometry(g),cryEdgeMat));
+    m.scale.setScalar(0.45 + (i%5)*0.24);
+    const baseY=-2.6 + (i%5)*1.15;
+    m.position.set(Math.cos(angle)*rad, baseY, Math.sin(angle)*rad - 1.5);
+    m.userData={angle,rad,baseY,speed:0.06+(i%4)*0.025,rotX:0.003+(i%3)*0.002,rotY:0.004+(i%4)*0.002,phase:i*1.1};
+    envGroup.add(m);
+    crystals.push(m);
+  }
+
+  const count=240, pPos=new Float32Array(count*3);
+  for(let i=0;i<count;i++){
+    pPos[i*3]=(Math.random()-0.5)*34;
+    pPos[i*3+1]=(Math.random()-0.5)*16;
+    pPos[i*3+2]=(Math.random()-0.5)*34;
+  }
+  const pGeo=new THREE.BufferGeometry();
+  pGeo.setAttribute('position',new THREE.BufferAttribute(pPos,3));
+  const stars=new THREE.Points(pGeo,new THREE.PointsMaterial({
+    color:T.particle,size:0.11,transparent:true,
+    opacity:T.light?0.35:0.65,
+    blending:T.light?THREE.NormalBlending:THREE.AdditiveBlending,
+    depthWrite:false
+  }));
+  envGroup.add(stars);
+
+  worldUpdaters.push((dt,t)=>{
+    for(const m of crystals){
+      const u=m.userData;
+      u.angle+=u.speed*dt;
+      m.position.x=Math.cos(u.angle)*u.rad;
+      m.position.z=Math.sin(u.angle)*u.rad - 1.5;
+      m.position.y=u.baseY + Math.sin(t*0.9+u.phase)*0.35;
+      m.rotation.x+=u.rotX;m.rotation.y+=u.rotY;
+    }
+    stars.rotation.y=t*0.015;
+  });
+}
+
+function buildWorld(T){
+  clearWorld();
+  if(T.world==='solar') buildSolarSystemWorld();
+  else if(T.world==='city') buildCyberCityWorld();
+  else buildCrystalWorld(T);
+}
 
 // Board Assembly (floats gently)
 const BOARD_SIZE=6.8;
@@ -986,26 +1369,14 @@ function applyTheme(name){
   document.documentElement.style.setProperty('--accent',T.accent);
 
   scene.background=new THREE.Color(T.bg);
-  scene.fog=new THREE.FogExp2(T.fog,0.026);
+  scene.fog=new THREE.FogExp2(T.fog,T.fogDensity||0.024);
   plinthMat.color.setHex(T.plinth);
   rimEdges.material.color.setHex(T.rim);
   rimLight.color.setHex(T.rim);
-  cryMat.color.setHex(T.crystal);
-  cryEdgeMat.color.setHex(T.crystalEdge);
-  pMat.color.setHex(T.particle);
-  pMat.blending=T.light?THREE.NormalBlending:THREE.AdditiveBlending;
-  pMat.opacity=T.light?0.35:0.65;
-  hemiLight.intensity=T.light?1.25:0.85;
+  hemiLight.intensity=T.light?1.25:0.9;
   dirLight.intensity=T.light?1.0:1.15;
 
-  // Replace floor grid color
-  envGroup.remove(floorGrid);
-  floorGrid=new THREE.GridHelper(64,32,T.gridFloor,T.gridFloor);
-  floorGrid.position.y=-3.6;
-  floorGrid.material.transparent=true;
-  floorGrid.material.opacity=T.light?0.35:0.26;
-  envGroup.add(floorGrid);
-
+  buildWorld(T);
   rebuildColorMaterials();
   if(def){buildBoard3D();rebuildPipes3D();}
 }
@@ -1059,17 +1430,8 @@ function animate(){
   // Subtle floating breath on board
   boardRoot.position.y=Math.sin(t*1.4)*0.055;
 
-  // Animate background crystals
-  for(const m of crystals){
-    const u=m.userData;
-    u.angle+=u.speed*dt;
-    m.position.x=Math.cos(u.angle)*u.rad;
-    m.position.z=Math.sin(u.angle)*u.rad - 1.5;
-    m.position.y=u.baseY + Math.sin(t*0.9+u.phase)*0.35;
-    m.rotation.x+=u.rotX;
-    m.rotation.y+=u.rotY;
-  }
-  starField.rotation.y=t*0.015;
+  // Animate active 3D world environment
+  for(const fn of worldUpdaters)fn(dt,t);
 
   // Animate Textured 3D Marbles & Glow Auras
   nodeObjects.forEach((pair,i)=>{
